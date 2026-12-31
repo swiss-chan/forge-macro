@@ -2,7 +2,7 @@
 #SingleInstance Force
 ;@Ahk2Exe-SetName Forge Macro
 ;@Ahk2Exe-SetDescription Forge Macro
-;@Ahk2Exe-SetVersion 1.1.0
+;@Ahk2Exe-SetVersion 1.2.0
 ;@Ahk2Exe-SetMainIcon icon.ico
 ; ============================================================
 ;  The Forge - hammering minigame macro (Fast Forge)
@@ -14,12 +14,13 @@
 ;  F10  quit (or close the panel)
 ;
 ;  It only reads the screen and moves/clicks the mouse.
-;  It never presses FORGE!. It only presses Accept or the trash
+;  It only presses FORGE! during an auto forge that you start and
+;  confirm. It only presses Accept or the trash
 ;  button if you pick Keep or Delete under "Finished item".
 ;  It only clicks while Roblox is the active window.
 ; ============================================================
 
-global Version    := "1.1.0"   ; keep in step with SetVersion above and version.txt
+global Version    := "1.2.0"   ; keep in step with SetVersion above and version.txt
 global UpdateUrl  := "https://raw.githubusercontent.com/swiss-chan/forge-macro/main/"
 
 ; ---------- settings ----------
@@ -48,6 +49,7 @@ global BreakMold := IniRead(IniPath, "Options", "BreakMold", "1") = "1"
 global UI := 0
 #Include ores.ahk
 #Include picker.ahk
+#Include auto.ahk
 ; What to do with the finished item: Ask, Keep or Delete. Delete is never
 ; remembered, so it can't still be on by accident the next time you start.
 global After := IniRead(IniPath, "Options", "After", "Ask") = "Keep" ? "Keep" : "Ask"
@@ -76,6 +78,9 @@ F10::ExitApp
         ForgeAt := Now()
 }
 #HotIf
+
+; True while the macro should keep playing: normal mode, or an auto forge.
+Active() => Running || Working
 
 Toggle(*) {
     global Running, Working
@@ -253,6 +258,15 @@ BuildUI() {
     UI.add := Btn(w, "x134 yp w112 h28", "Add ores  (F9)", "35302D", "s9 norm cF2EDE8", (*) => StartJob(AddOres))
 
     w.SetFont("s9 norm cA79F98")
+    w.AddText("x14 y+12 w104 h28 +0x200", "Auto forge count")
+    Btn(w, "x120 yp w34 h28", "−", "35302D", "s11 norm cF2EDE8", (*) => ChangeLimit(-1))
+    w.SetFont("s9 bold cF2EDE8")
+    UI.limit := w.AddText("x156 yp w54 h28 Center +0x200", "")
+    Btn(w, "x212 yp w34 h28", "+", "35302D", "s11 norm cF2EDE8", (*) => ChangeLimit(1))
+    Btn(w, "x14 y+6 w112 h28", "Repeat recipe", "35302D", "s9 norm cF2EDE8", (*) => StartAuto(false))
+    Btn(w, "x134 yp w112 h28", "Use up junk", "35302D", "s9 norm cF2EDE8", (*) => StartAuto(true))
+
+    w.SetFont("s9 norm cA79F98")
     w.AddText("x14 y+14 w120", "Rings clicked")
     w.SetFont("s9 bold cF2EDE8")
     UI.count := w.AddText("x134 yp w112 Right", "0")
@@ -312,6 +326,7 @@ RefreshUI() {
     UI.mold.Text := BreakMold ? "On" : "Off"
     UI.mold.Opt("Background" (BreakMold ? "3C7A45" : "35302D"))
     UI.mold.Redraw()
+    UI.limit.Text := ForgeLimit ? ForgeLimit : "Max"
     for m, c in UI.after {
         c.Opt("Background" (After != m ? "35302D" : m = "Delete" ? "A33A2E" : m = "Keep" ? "3C7A45" : "6A5F58"))
         c.Redraw()
@@ -556,7 +571,7 @@ HammerMold(why) {
     spots := [[1560, 660], [1280, 680], [1060, 690]]
     t0 := Now(), n := 0, metal := 0, at := 0, end := "gave up"
     Status("Breaking the mold.")
-    while (Running && BreakMold && Now() - t0 < 10000) {
+    while (Active() && BreakMold && Now() - t0 < 10000) {
         if !(g := Geometry()) {
             end := "Roblox not active"
             break
@@ -636,14 +651,14 @@ FinishItem(g) {
             return false
     }
     mode := After
-    if (!Running || mode = "Ask" || !WinActive(WinMatch))
+    if (!Active() || mode = "Ask" || !WinActive(WinMatch))
         return false
     RingsNow := 0
     Status(mode = "Delete" ? "Deleting the item." : "Keeping the item.")
     loop 2 {
         MoveTo(mode = "Delete" ? c.trash : c.keep, c.y)
         Sleep 180
-        if (!Running || After != mode)
+        if (!Active() || After != mode)
             return true
         ClickHere(65)
         Sleep 1200
@@ -755,7 +770,7 @@ TrackRing(g, ring, target) {
     start := Now(), due := 0, moved := false
     MoveTo(cx, cy)
 
-    while (Running && Now() - start < 4000) {
+    while (Active() && Now() - start < 4000) {
         t0 := Now()
         m := Measure(g, cx, cy)
         t := (t0 + Now()) / 2
@@ -790,7 +805,7 @@ TrackRing(g, ring, target) {
         if (due && Now() + 22 >= due + OffsetMs)
             break
     }
-    if (!Running || !due)
+    if (!Active() || !due)
         return target
 
     while (Now() < due + OffsetMs)
@@ -807,7 +822,7 @@ TrackRing(g, ring, target) {
 
     ; Wait for this ring to go away, or for a new one to grow in its place.
     t1 := Now(), gone := 0, low := target
-    while (Running && Now() - t1 < 600) {
+    while (Active() && Now() - t1 < 600) {
         m := Measure(g, cx, cy)
         if !m {
             if (++gone >= 3)

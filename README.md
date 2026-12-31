@@ -35,6 +35,16 @@ If you get "Great" instead of "Perfect", press F7 two or three times.
 
 F6 stops a scan or an add. Scan again when you have new ores.
 
+### Auto forge
+
+Auto forge fills the slots, presses **FORGE!**, plays the minigame, deals with the item, and starts over. Before it begins, it shows what it will use and asks you to confirm. The ores can't be recovered.
+
+- **Auto forge count** is the most forges it will do. Go below 1 for **Max**, which keeps going until the ores run out.
+- **Repeat recipe** uses your chosen recipe each time.
+- **Use up junk** only uses ores you marked. To mark them, press **Choose ores**, then **Mark junk**, and click the ores. Ores starred in the game are never used as junk.
+
+It stops if the slots don't show the right amounts, an ore runs out, or a screen doesn't appear. F6 stops it at any time.
+
 It reads best with a 2560 x 1408 game window. At other sizes, some counts can be wrong.
 
 **Finished item** decides what happens on the results screen:

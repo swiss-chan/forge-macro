@@ -189,16 +189,19 @@ OreNamePixels(o) {
     return o.np
 }
 
+; A favorite's star covers the end of the name. Its middle is solid gold, which
+; lettering never is.
 HasStar(b, t) {
     n := 0
-    loop 18 {
-        y := t.y + 7 + A_Index
-        loop 15 {
-            c := NumGet(b.p, (y * b.w + t.x + 85 + A_Index) * 4, "uint")
-            n += ((c >> 16) & 0xFF) > 200 && ((c >> 8) & 0xFF) > 130 && (c & 0xFF) < 110
+    loop 8 {
+        y := t.y + 12 + A_Index
+        loop 12 {
+            c := NumGet(b.p, (y * b.w + t.x + 78 + A_Index) * 4, "uint")
+            r := (c >> 16) & 0xFF, gr := (c >> 8) & 0xFF, bl := c & 0xFF
+            n += r > 170 && r - gr > 25 && r - gr < 100 && gr - bl > 45
         }
     }
-    return n > 67
+    return n >= 72          ; of 96
 }
 
 NameShapes() {
@@ -217,7 +220,7 @@ NameShapes() {
 
 ; Compares the name on the tile with every known ore name.
 ReadName(b, t, rarity) {
-    edge := HasStar(b, t) ? 78 : 98
+    edge := HasStar(b, t) ? 75 : 98
     strips := Map()
     score(shape, dx, dy) {
         key := dx "," dy
@@ -578,7 +581,7 @@ ScanOres() {
                 continue
             rar := TileRarity(b, t), shape := ReadName(b, t, rar)
             fresh.Push({fp: fp, np: np, name: shape ? shape.name : "", rarity: shape ? shape.rarity : rar
-                      , mult: shape ? shape.mult : "", have: TileCount(b, t), pic: TilePicture(b, t)})
+                      , mult: shape ? shape.mult : "", have: TileCount(b, t), star: HasStar(b, t), pic: TilePicture(b, t)})
         }
         if (!first && fresh.Length && !overlap)
             skipped := true
@@ -642,23 +645,42 @@ AddOres() {
     g := FocusGame()
     if (!g || !FindTiles(GrabList(g)).Length)
         return "Open the forge menu first, so the ore list is showing."
+    err := FillSlots(g, Recipe)
+    return err != "" ? err : Working ? "Ores added. Press FORGE! when you're ready." : ""
+}
+
+; Puts the given ores into empty forge slots. Returns "" when the slots show
+; exactly those amounts, otherwise what went wrong. short is set to the ore
+; that ran out, if that's why it stopped before adding any of it.
+FillSlots(g, items, &short := 0) {
     if ReadSlots(g).Length
         return "Take the ores out of the forge slots first, then try again."
     done := []
-    for item in Recipe {
+    for item in items {
         ore := OreById(item.id), label := OreLabel(ore, item.id)
         if !ore
             return Fail(g, label " isn't in your last scan.")
         Status("Looking for " label ".")
         hit := LocateOre(g, ore)
         if !Working
-            return ""
-        if !hit
+            return "Stopped."
+        if !hit {
+            short := ore, ore.have := 0
             return Fail(g, "Couldn't find " label " in your ore list.")
+        }
+        if (Junk.Has(item.id) && HasStar(hit.b, hit.t)) {      ; starred since the last scan
+            short := ore, ore.star := true
+            return Fail(g, label " is starred now, so it was left alone.")
+        }
         have := TileCount(hit.b, hit.t)
         ; counts are only read reliably at the size this was measured at
-        if (g.s = 1 && have && have < item.q)
-            return Fail(g, "Not enough " label ". You need " item.q " and have " have ".")
+        if (g.s = 1 && have) {
+            ore.have := have
+            if (have < item.q) {
+                short := ore
+                return Fail(g, "Not enough " label ". You need " item.q " and have " have ".")
+            }
+        }
         MoveTo(Round(g.cx + (LIST_X + hit.t.x + 51 - 1280) * g.s), Round(g.top + (LIST_Y + hit.t.y + 50) * g.s))
         Sleep 180
         done.Push(0)
@@ -687,7 +709,7 @@ AddOres() {
     Sleep 200
     nums := ReadSlots(g)
     Log("added: " Join(done) "  slots read: " Join(nums))
-    return Join(nums) = Join(done) ? "Ores added. Press FORGE! when you're ready." : "Ores added, but check the amounts before you forge."
+    return Join(nums) = Join(done) ? "" : "The slots don't show the right amounts. Check them before you forge."
 }
 
 ; Waits for the slot numbers to change and settle.
@@ -766,7 +788,7 @@ SaveOres() {
         hex := ""
         for c in o.fp
             hex .= Format("{:06X}", c)
-        txt .= o.id "`t" o.name "`t" o.rarity "`t" o.mult "`t" o.have "`t" hex "`n"
+        txt .= o.id "`t" o.name "`t" o.rarity "`t" o.mult "`t" o.have "`t" hex "`t" o.star "`n"
     }
     f := FileOpen(OreDir "\list.txt", "w", "UTF-8")
     f.Write(txt), f.Close()
@@ -782,11 +804,12 @@ LoadOres() {
             fp := []
             loop 70
                 fp.Push(Integer("0x" SubStr(f[6], A_Index * 6 - 5, 6)))
-            Ores.Push({id: f[1], name: f[2], rarity: f[3], mult: f[4], have: Integer(f[5]), fp: fp, file: OreDir "\" A_Index ".bmp"})
+            Ores.Push({id: f[1], name: f[2], rarity: f[3], mult: f[4], have: Integer(f[5]), fp: fp, star: f.Length > 6 && f[7] = "1", file: OreDir "\" A_Index ".bmp"})
         }
     }
     Recipe := ParseRecipe(IniRead(IniPath, "Recipe", "Now", ""))
     RecipeName := IniRead(IniPath, "Recipe", "Name", "")
+    LoadJunk()
 }
 
 OreById(id) {
@@ -851,7 +874,7 @@ OpenPicker(*) {
     }
     w := Gui("-MaximizeBox", "Forge Macro: choose ores")
     w.BackColor := "1B1918"
-    Pick := {win: w, row: 0, query: "", rarity: "", cells: [], slots: [], shown: []}
+    Pick := {win: w, row: 0, query: "", rarity: "", cells: [], slots: [], shown: [], marking: false}
 
     w.SetFont("s10 norm cF2EDE8", "Segoe UI")
     Pick.search := w.AddEdit("x16 y14 w230 h30 Background110F0E cF2EDE8")
@@ -904,7 +927,17 @@ OpenPicker(*) {
     w.AddText("x" (x + 100) " y368 w230 h18", "multiplier (estimate)")
     w.SetFont("s10 norm cF2EDE8")
     Pick.weapon := w.AddText("x" x " y402 w330 h42", "")
-    Pick.stock := w.AddText("x" x " y450 w330 h42", "")
+    Pick.stock := w.AddText("x" x " y446 w330 h22", "")
+
+    w.SetFont("s10 norm cF2EDE8")
+    Pick.junk := w.AddText("x" x " y484 w200 h30 +0x200", "")
+    Pick.mark := Btn(w, "x" (x + 208) " y484 w122 h30", "Mark junk", "35302D", "s10 norm cF2EDE8", ToggleMarking)
+    w.SetFont("s10 norm cF2EDE8")
+    w.AddText("x" x " y524 w200 h30 +0x200", "Junk ores per forge")
+    Btn(w, "x" (x + 208) " y524 w36 h30", "−", "35302D", "s13 norm cF2EDE8", (*) => ChangeJunkPer(-1))
+    w.SetFont("s12 bold cF2EDE8")
+    Pick.per := w.AddText("x" (x + 246) " y524 w46 h30 Center +0x200", "")
+    Btn(w, "x" (x + 294) " y524 w36 h30", "+", "35302D", "s13 norm cF2EDE8", (*) => ChangeJunkPer(1))
 
     Btn(w, "x" x " y578 w130 h46", "Save recipe", "35302D", "s10 norm cF2EDE8", SaveRecipe)
     Btn(w, "x" (x + 138) " y578 w192 h46", "Use this recipe", "D9681D", "s10 bold cFFFFFF", (*) => Pick.win.Hide())
@@ -934,7 +967,11 @@ MoveRows(d) {
 
 ClickTile(i, d) {
     k := Pick.row * 5 + i
-    if (k <= Pick.shown.Length)
+    if (k > Pick.shown.Length)
+        return
+    if Pick.marking
+        ToggleJunk(Pick.shown[k])
+    else
         ChangeQty(Pick.shown[k].id, d)
 }
 
@@ -953,6 +990,10 @@ ChangeQty(id, d) {
     }
     if (d < 1)
         return
+    if Junk.Has(id) {
+        Pick.info.Text := "That ore is marked as junk. Unmark it first."
+        return
+    }
     if (Recipe.Length >= 4) {
         Pick.info.Text := "A recipe can use up to 4 different ores."
         return
@@ -1057,14 +1098,24 @@ DrawTiles() {
         try c.pic.Value := "*w102 *h100 " o.file
         c.pic.Visible := true
         c.mult.Text := o.mult = "" ? "" : o.mult = "mix" ? "mix" : o.mult "x"
-        c.q.Text := n ? "using " n : ""
+        c.q.SetFont(Junk.Has(o.id) ? "cFF9A8A" : "cF0904F")
+        c.q.Text := Junk.Has(o.id) ? "junk" : n ? "using " n : ""
     }
-    Pick.info.Text := Ores.Length ? "Click an ore to add one. Counts are from your last scan." : "Open the forge menu in Roblox, then press Scan my ores."
+    Pick.info.Text := Pick.marking ? "Click ores to mark or unmark them as junk." : Ores.Length ? "Click an ore to add one. Counts are from your last scan." : "Open the forge menu in Roblox, then press Scan my ores."
     total := Ceil(shown.Length / 5)
     Pick.rows.Text := !Ores.Length ? "" : !shown.Length ? "No ores match." : shown.Length " ores, rows " (Pick.row + 1) " to " Min(total, Pick.row + 4) " of " total
 }
 
 DrawRecipe() {
+    kinds := 0, left := 0
+    for o in Ores
+        if Junk.Has(o.id)
+            kinds++, left += o.have
+    Pick.junk.Text := kinds ? "Junk: " kinds (kinds = 1 ? " ore type, " : " ore types, ") left " left" : "No junk marked"
+    Pick.per.Text := JunkPer
+    Pick.mark.Text := Pick.marking ? "Done" : "Mark junk"
+    Pick.mark.Opt("Background" (Pick.marking ? "A33A2E" : "35302D"))
+    Pick.mark.Redraw()
     total := RecipeTotal(), sum := 0, known := 0, unread := false, forges := 9999
     for i, s in Pick.slots {
         on := i <= Recipe.Length
