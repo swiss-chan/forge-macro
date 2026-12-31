@@ -2,7 +2,7 @@
 #SingleInstance Force
 ;@Ahk2Exe-SetName Forge Macro
 ;@Ahk2Exe-SetDescription Forge Macro
-;@Ahk2Exe-SetVersion 1.0.0
+;@Ahk2Exe-SetVersion 1.0.1
 ;@Ahk2Exe-SetMainIcon icon.ico
 ; ============================================================
 ;  The Forge - hammering minigame macro (Fast Forge)
@@ -18,7 +18,7 @@
 ;  It only clicks while Roblox is the active window.
 ; ============================================================
 
-global Version    := "1.0.0"   ; keep in step with SetVersion above and version.txt
+global Version    := "1.0.1"   ; keep in step with SetVersion above and version.txt
 global UpdateUrl  := "https://raw.githubusercontent.com/swiss-chan/forge-macro/main/"
 
 ; ---------- settings ----------
@@ -50,7 +50,7 @@ global UI := 0
 global After := IniRead(IniPath, "Options", "After", "Ask") = "Keep" ? "Keep" : "Ask"
 global RingsNow := 0, LastRing := 0
 global ForgeAt := 0         ; when FORGE! was last pressed
-global Cap := {dc: 0, bmp: 0, bits: 0, w: 0, h: 0, x: 0, y: 0}
+global Cap := {dc: 0, bmp: 0, bits: 0, w: 0, h: 0, x: 0, y: 0, gw: 0, gh: 0}
 
 BuildUI()
 CheckForUpdate()
@@ -344,7 +344,7 @@ Grab(x, y, w, h) {
         DllCall("SelectObject", "ptr", Cap.dc, "ptr", Cap.bmp)
         Cap.bits := bits, Cap.w := w, Cap.h := h
     }
-    Cap.x := x, Cap.y := y
+    Cap.x := x, Cap.y := y, Cap.gw := w, Cap.gh := h
     sdc := DllCall("GetDC", "ptr", 0, "ptr")
     DllCall("BitBlt", "ptr", Cap.dc, "int", 0, "int", 0, "int", w, "int", h, "ptr", sdc, "int", x, "int", y, "uint", 0x00CC0020)
     DllCall("ReleaseDC", "ptr", 0, "ptr", sdc)
@@ -352,7 +352,13 @@ Grab(x, y, w, h) {
 }
 
 ; Coordinates below are screen coordinates inside the last grab.
-Px(x, y) => NumGet(Cap.bits, ((y - Cap.y) * Cap.w + (x - Cap.x)) * 4, "uint") & 0xFFFFFF
+; Anything outside the grab reads as black instead of touching other memory.
+Px(x, y) {
+    x -= Cap.x, y -= Cap.y
+    if (x < 0 || y < 0 || x >= Cap.gw || y >= Cap.gh)
+        return 0
+    return NumGet(Cap.bits, (y * Cap.w + x) * 4, "uint") & 0xFFFFFF
+}
 
 IsWhite(c) => (c & 0xFF) >= WhiteMin && ((c >> 8) & 0xFF) >= WhiteMin && (c >> 16) >= WhiteMin
 
@@ -469,6 +475,7 @@ Tint(x0, x1, y0, y1, st) {
 MoldVisible(g) {
     X(v) => Round(g.cx + (v - 1280) * g.s)
     Y(v) => Round(g.top + v * g.s)
+    Grab(X(860), Y(480), X(1800) - X(860), Y(880) - Y(480))     ; never rely on an earlier grab
     st := Max(4, Round(24 * g.s))
     a := Tint(X(860), X(1800), Y(590), Y(770), st)
     if !(a.avg > 3 && a.blue > 0.75)
