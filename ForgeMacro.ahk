@@ -2,7 +2,7 @@
 #SingleInstance Force
 ;@Ahk2Exe-SetName Forge Macro
 ;@Ahk2Exe-SetDescription Forge Macro
-;@Ahk2Exe-SetVersion 1.2.2
+;@Ahk2Exe-SetVersion 1.2.3
 ;@Ahk2Exe-SetMainIcon icon.ico
 ; ============================================================
 ;  The Forge - hammering minigame macro (Fast Forge)
@@ -20,7 +20,7 @@
 ;  It only clicks while Roblox is the active window.
 ; ============================================================
 
-global Version    := "1.2.2"   ; keep in step with SetVersion above and version.txt
+global Version    := "1.2.3"   ; keep in step with SetVersion above and version.txt
 global UpdateUrl  := "https://raw.githubusercontent.com/swiss-chan/forge-macro/main/"
 
 ; ---------- settings ----------
@@ -578,12 +578,23 @@ ViewStill(g, menu) {
     return SameView(a, MenuPrint(g), 1.5)
 }
 
-; Once the mold breaks, the glowing metal under it makes this area strongly orange.
+; Once the mold breaks, red-hot metal shows under it. Only very bright, strongly
+; orange pixels count, because some forges light the whole scene orange.
 MetalShowing(g) {
     x0 := Round(g.cx - 420 * g.s), x1 := Round(g.cx + 520 * g.s)
     y0 := Round(g.top + 590 * g.s), y1 := Round(g.top + 770 * g.s)
     Grab(x0, y0, x1 - x0, y1 - y0)
-    return Tint(x0, x1, y0, y1, Max(4, Round(24 * g.s))).avg < -35
+    st := Max(3, Round(12 * g.s)), hot := 0, n := 0, y := y0
+    while (y < y1) {
+        x := x0
+        while (x < x1) {
+            c := Px(x, y), r := c >> 16
+            hot += r > 190 && r - (c & 0xFF) > 120, n++
+            x += st
+        }
+        y += st
+    }
+    return hot / n > 0.03
 }
 
 ; Click the mold until the metal stays visible or a ring appears.
@@ -603,7 +614,7 @@ HammerMold(why) {
             break
         }
         ; Lava looks like hot metal while the camera moves, so it has to stay.
-        metal := MetalShowing(g) ? metal + 1 : 0
+        metal := n >= 3 && MetalShowing(g) ? metal + 1 : 0
         if (metal >= 4) {
             end := "mold broken"
             break

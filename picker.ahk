@@ -524,7 +524,7 @@ ListPrint(b) {
     out := [], y := 6
     while (y < b.h) {
         x := 7
-        while (x < b.w) {
+        while (x < 450) {                   ; not the last column: the cursor can light it up
             out.Push(Hi(NumGet(b.p, (y * b.w + x) * 4, "uint")))
             x += 19
         }
@@ -550,16 +550,49 @@ StillList(g) {
 ParkCursor(g) => MoveTo(Round(g.cx + (2222 - 1280) * g.k), Round(g.top + 739 * g.k))
 
 ; One wheel notch. False when the list didn't move, which means it hit the end.
+; The game sometimes ignores the wheel until the mouse has moved over the list,
+; so it nudges the cursor first, and tries again from on top of an ore.
 Scroll(g, dir) {
+    static onTile := false
     before := ListPrint(GrabList(g))
-    Send(dir > 0 ? "{WheelDown}" : "{WheelUp}")
-    t := Now()
-    while (Now() - t < 450) {
-        Sleep 40
-        if !SameView(before, ListPrint(GrabList(g)), 1.5)
-            return true
+    loop 4 {
+        if (A_Index = 3)
+            onTile := !onTile           ; remember which spot works
+        x := Round(g.cx + ((onTile ? 2392 : 2222) - 1280) * g.k), y := Round(g.top + 739 * g.k)
+        MouseMove(x - 3, y, 0)
+        Sleep 25
+        MouseMove(x, y, 0)
+        Sleep 35
+        Send(dir > 0 ? "{WheelDown}" : "{WheelUp}")
+        t := Now()
+        while (Now() - t < 350) {
+            Sleep 40
+            if !SameView(before, ListPrint(GrabList(g)), 1.5) {
+                if onTile
+                    ParkCursor(g)
+                return true
+            }
+        }
+        if !Working
+            break
     }
+    ParkCursor(g)
     return false
+}
+
+; True when a row is still cut off at the bottom, so there is more to scroll to.
+MoreBelow(b, tiles) {
+    if !tiles.Length
+        return false
+    y := tiles[tiles.Length].y + ROW_STEP, t := 0
+    if (y + 8 > b.h)
+        return false
+    loop 3 {
+        yy := y + A_Index - 1
+        loop 7
+            t += Hi(NumGet(b.p, (yy * b.w + 4 + A_Index) * 4, "uint"))
+    }
+    return t / 21 > 80
 }
 
 ScrollTop(g) {
@@ -578,7 +611,7 @@ ScanOres() {
     Log("scan started, game area " g.cw " x " g.ch)
     Status("Scanning your ores.")
     ScrollTop(g)
-    found := [], molds := [], skipped := false, first := true
+    found := [], molds := [], stuck := false, skipped := false, first := true
     loop 120 {
         if (!Working || !(g := Geometry()))
             return "The scan was interrupted."
@@ -610,8 +643,10 @@ ScanOres() {
             found.Push(o)
         first := false
         Status("Scanning your ores: " found.Length " found.")
-        if !Scroll(g, 1)
+        if !Scroll(g, 1) {
+            stuck := MoreBelow(b, FindTiles(b))
             break
+        }
     }
     if !Working
         return ""
@@ -628,11 +663,15 @@ ScanOres() {
     }
     Ores := found
     SaveOres()
+    if stuck {
+        Log("the list wouldn't scroll")
+        try SavePicture()
+    }
     Log("scan: " found.Length " ores" (skipped ? ", list jumped too far, some may be missing" : ""))
     ScrollTop(g)
     if Pick
         DrawPicker()
-    return "Found " found.Length " ores." (skipped ? " Some may be missing." : "")
+    return "Found " found.Length " ores." (stuck ? " The list wouldn't scroll, so some are missing." : skipped ? " Some may be missing." : "")
 }
 
 ; Shows tile t's position in the current view, or scrolls until it turns up.
