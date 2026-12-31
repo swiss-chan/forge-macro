@@ -2,7 +2,7 @@
 #SingleInstance Force
 ;@Ahk2Exe-SetName Forge Macro
 ;@Ahk2Exe-SetDescription Forge Macro
-;@Ahk2Exe-SetVersion 1.2.3
+;@Ahk2Exe-SetVersion 1.3.0
 ;@Ahk2Exe-SetMainIcon icon.ico
 ; ============================================================
 ;  The Forge - hammering minigame macro (Fast Forge)
@@ -20,7 +20,7 @@
 ;  It only clicks while Roblox is the active window.
 ; ============================================================
 
-global Version    := "1.2.3"   ; keep in step with SetVersion above and version.txt
+global Version    := "1.3.0"   ; keep in step with SetVersion above and version.txt
 global UpdateUrl  := "https://raw.githubusercontent.com/swiss-chan/forge-macro/main/"
 
 ; ---------- settings ----------
@@ -56,6 +56,9 @@ global UI := 0
 ; remembered, so it can't still be on by accident the next time you start.
 global After := IniRead(IniPath, "Options", "After", "Ask") = "Keep" ? "Keep" : "Ask"
 global RingsNow := 0, LastRing := 0
+; Minigame: you forge, the macro plays the hammering part.
+; Crafting: the macro adds ores, forges, plays, and repeats.
+global Mode := IniRead(IniPath, "Options", "Mode", "Minigame") = "Crafting" ? "Crafting" : "Minigame"
 global ForgeAt := 0         ; when FORGE! was last pressed
 global Cap := {dc: 0, bmp: 0, bits: 0, w: 0, h: 0, x: 0, y: 0, gw: 0, gh: 0}
 
@@ -90,12 +93,27 @@ Toggle(*) {
         Working := false
         return
     }
+    if (Mode = "Crafting" && !Running) {
+        StartCrafting()
+        return
+    }
     Running := !Running
     if Running {
         if WinExist(WinMatch)
             WinActivate(WinMatch)
         SetTimer(MainLoop, -10)
     }
+    RefreshUI()
+}
+
+ModeFn(m) => (*) => SetMode(m)
+
+SetMode(m) {
+    global Mode, Running
+    if (Working || Mode = m)
+        return
+    Running := false, Mode := m
+    IniWrite(Mode, IniPath, "Options", "Mode")
     RefreshUI()
 }
 
@@ -253,6 +271,9 @@ BuildUI() {
     w.SetFont("s9 norm cA79F98")
     UI.detail := w.AddText("x14 y+2 w232 h32", "")
 
+    UI.mode := Map()
+    UI.mode["Minigame"] := Btn(w, "x14 y+6 w112 h32", "Auto minigame", "35302D", "s9 bold cF2EDE8", ModeFn("Minigame"))
+    UI.mode["Crafting"] := Btn(w, "x134 yp w112 h32", "Auto crafting", "35302D", "s9 bold cF2EDE8", ModeFn("Crafting"))
     UI.start := Btn(w, "x14 y+8 w232 h34", "Start  (F6)", "D9681D", "s10 bold cFFFFFF", Toggle)
 
     w.SetFont("s9 norm cA79F98")
@@ -273,22 +294,6 @@ BuildUI() {
         UI.after[m] := Btn(w, "x" x (A_Index = 1 ? " y+6" : " yp") " w74 h28", m = "Ask" ? "Ask me" : m, "35302D", "s9 bold cF2EDE8", SetAfterFn(m))
 
     w.SetFont("s9 norm cA79F98")
-    w.AddText("x14 y+12 w60", "Recipe")
-    w.SetFont("s9 bold cF2EDE8")
-    UI.recipe := w.AddText("x74 yp w172 h18 Right", "")
-    Btn(w, "x14 y+6 w112 h28", "Choose ores", "35302D", "s9 norm cF2EDE8", OpenPicker)
-    UI.add := Btn(w, "x134 yp w112 h28", "Add ores  (F9)", "35302D", "s9 norm cF2EDE8", (*) => StartJob(AddOres))
-
-    w.SetFont("s9 norm cA79F98")
-    w.AddText("x14 y+12 w104 h28 +0x200", "Auto forge count")
-    Btn(w, "x120 yp w34 h28", "−", "35302D", "s11 norm cF2EDE8", (*) => ChangeLimit(-1))
-    w.SetFont("s9 bold cF2EDE8")
-    UI.limit := w.AddText("x156 yp w54 h28 Center +0x200", "")
-    Btn(w, "x212 yp w34 h28", "+", "35302D", "s11 norm cF2EDE8", (*) => ChangeLimit(1))
-    Btn(w, "x14 y+6 w112 h28", "Repeat recipe", "35302D", "s9 norm cF2EDE8", (*) => StartAuto(false))
-    Btn(w, "x134 yp w112 h28", "Use up junk", "35302D", "s9 norm cF2EDE8", (*) => StartAuto(true))
-
-    w.SetFont("s9 norm cA79F98")
     w.AddText("x14 y+14 w120", "Rings clicked")
     w.SetFont("s9 bold cF2EDE8")
     UI.count := w.AddText("x134 yp w112 Right", "0")
@@ -297,6 +302,36 @@ BuildUI() {
     w.SetFont("s9 bold cF2EDE8")
     UI.speed := w.AddText("x134 yp w112 Right", "-")
 
+    ; only shown for auto crafting
+    before := []
+    for c in w
+        before.Push(c)
+    w.SetFont("s9 norm cA79F98")
+    w.AddText("x14 y+14 w232 h1 Background4A423D")
+    w.AddText("x14 y+10 w232", "Craft")
+    UI.craft := Map()
+    for m, x in Map("Armor", 14, "Golem", 172, "Weapon", 93)
+        UI.craft[m] := Btn(w, "x" x (A_Index = 1 ? " y+6" : " yp") " w74 h28", m, "35302D", "s9 bold cF2EDE8", CraftFn(m))
+    w.SetFont("s9 norm cA79F98")
+    w.AddText("x14 y+12 w232", "Using")
+    UI.use := Map()
+    UI.use[false] := Btn(w, "x14 y+6 w112 h28", "Recipe", "35302D", "s9 bold cF2EDE8", (*) => SetUseJunk(false))
+    UI.use[true] := Btn(w, "x134 yp w112 h28", "Junk", "35302D", "s9 bold cF2EDE8", (*) => SetUseJunk(true))
+    w.SetFont("s9 norm cF2EDE8")
+    UI.recipe := w.AddText("x14 y+8 w232 h18", "")
+    Btn(w, "x14 y+4 w112 h28", "Choose ores", "35302D", "s9 norm cF2EDE8", OpenPicker)
+    Btn(w, "x134 yp w112 h28", "Add ores  (F9)", "35302D", "s9 norm cF2EDE8", (*) => StartJob(AddOres))
+    w.SetFont("s9 norm cA79F98")
+    w.AddText("x14 y+12 w104 h28 +0x200", "How many forges")
+    Btn(w, "x120 yp w34 h28", "−", "35302D", "s11 norm cF2EDE8", (*) => ChangeLimit(-1))
+    w.SetFont("s9 bold cF2EDE8")
+    UI.limit := w.AddText("x156 yp w54 h28 Center +0x200", "")
+    Btn(w, "x212 yp w34 h28", "+", "35302D", "s11 norm cF2EDE8", (*) => ChangeLimit(1))
+    UI.crafting := [], UI.shown := ""
+    for c in w
+        if (A_Index > before.Length)
+            UI.crafting.Push(c)
+
     w.OnEvent("Close", (*) => ExitApp())
     OnExit(SavePos)
     DllCall("dwmapi\DwmSetWindowAttribute", "ptr", w.Hwnd, "int", 20, "int*", 1, "int", 4)  ; dark title bar
@@ -304,7 +339,7 @@ BuildUI() {
     x := IniRead(IniPath, "Window", "X", "20"), y := IniRead(IniPath, "Window", "Y", "60")
     if !(IsInteger(x) && IsInteger(y) && OnScreen(Integer(x), Integer(y)))
         x := 20, y := 60
-    w.Show("x" x " y" y " w260 NoActivate")
+    w.Show("x" x " y" y " AutoSize NoActivate")
     RefreshUI()
 }
 
@@ -328,7 +363,9 @@ OnScreen(x, y) {
     return false
 }
 
-SavePos(*) {
+SavePos(why := "", *) {
+    if (why != "")
+        Log("closed (" why ")")
     try {
         UI.win.GetPos(&x, &y)
         IniWrite(x, IniPath, "Window", "X")
@@ -338,8 +375,21 @@ SavePos(*) {
 
 RefreshUI() {
     UI.state.Text := Working ? "Working" : Running ? "Running" : "Stopped"
-    n := RecipeTotal()
-    UI.recipe.Text := n ? (RecipeName != "" ? RecipeName ", " : "") n (n = 1 ? " ore" : " ores") : "None chosen"
+    for m, c in UI.mode {
+        c.Opt("Background" (Mode = m ? "6A5F58" : "35302D"))
+        c.Redraw()
+    }
+    for k, c in UI.use {
+        c.Opt("Background" (UseJunk = k ? "6A5F58" : "35302D"))
+        c.Redraw()
+    }
+    if (UI.shown != Mode) {                 ; the panel only grows for auto crafting
+        UI.shown := Mode
+        for c in UI.crafting
+            c.Visible := Mode = "Crafting"
+        UI.win.Show("AutoSize NoActivate")
+    }
+    UI.recipe.Text := PlanText()
     UI.state.SetFont(Running || Working ? "c5FCB6B" : "cF2EDE8")
     UI.start.Text := Running || Working ? "Stop  (F6)" : "Start  (F6)"
     UI.start.Opt("Background" (Running || Working ? "A33A2E" : "D9681D"))
@@ -348,12 +398,18 @@ RefreshUI() {
     UI.mold.Text := BreakMold ? "On" : "Off"
     UI.mold.Opt("Background" (BreakMold ? "3C7A45" : "35302D"))
     UI.mold.Redraw()
+    for m, c in UI.craft {
+        c.Opt("Background" (Craft = m ? "6A5F58" : "35302D"))
+        c.Redraw()
+    }
     UI.limit.Text := ForgeLimit ? ForgeLimit : "Max"
     for m, c in UI.after {
         c.Opt("Background" (After != m ? "35302D" : m = "Delete" ? "A33A2E" : m = "Keep" ? "3C7A45" : "6A5F58"))
         c.Redraw()
     }
-    if (!Running && !Working)
+    if (!Running && !Working && Mode = "Crafting")
+        Status("Open the forge menu, then press F6.")
+    else if (!Running && !Working)
         Status("Press F6, then start a Fast Forge.")
 }
 

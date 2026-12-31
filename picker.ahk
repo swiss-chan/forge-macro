@@ -14,12 +14,24 @@ global Working := false      ; a scan or add is running
 global LoopOn := false       ; MainLoop is running
 global OreDir := DataDir "\ores"
 global Pick := 0
+global LastScan := -1.0e9     ; when the ores were last read
 
 global TILE_W := 102, TILE_H := 102, COL_STEP := 113, ROW_STEP := 117
 global LIST_X := 1885, LIST_Y := 460, LIST_W := 562, LIST_H := 539
 global VIEW_TOP := 11        ; the list itself starts this far down
 global RARITIES := ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical", "Relic", "Divine", "Exotic"]
-global WEAPONS := [["Dagger", 3], ["Straight Sword", 4], ["Gauntlet", 7], ["Katana", 9], ["Great Sword", 12], ["Great Axe", 16], ["Colossal Sword", 21]]
+
+; What gets crafted. The number is how many ores the game shows as the target
+; for each kind (weapons), or the count with the best odds (armor, from Game8).
+global CRAFTS := Map(
+    "Weapon", [["Dagger", 3], ["Straight Sword", 9], ["Axe", 18], ["Katana", 18], ["Sword and Shield", 18], ["Great Sword", 24], ["Spear", 24], ["Great Axe", 31]],
+    "Armor", [["Light Helmet", 3], ["Light Leggings", 8], ["Light Chestplate", 10], ["Medium Helmet", 13], ["Medium Leggings", 17], ["Medium Chestplate", 21], ["Heavy Helmet", 26], ["Heavy Leggings", 30], ["Heavy Chestplate", 40]],
+    "Golem", [])
+global TAB_X := Map("Armor", 1985, "Weapon", 2178, "Golem", 2372), TAB_Y := 1058
+global Craft := IniRead(IniPath, "Options", "Craft", "Weapon")
+global Aim := IniRead(IniPath, "Options", "Aim", "")
+if !CRAFTS.Has(Craft)
+    Craft := "Weapon"
 
 ; ---------- reading the menu ----------
 RefGrab(g, x, y, w, h) {
@@ -500,6 +512,8 @@ StartJob(fn) {
         if !Working
             msg := "Cancelled."
         Working := false
+        if msg
+            Log("finished: " msg)
         if (resume && !Running) {
             Running := true
             SetTimer(MainLoop, -10)
@@ -531,6 +545,98 @@ ListPrint(b) {
         y += 11
     }
     return out
+}
+
+CraftFn(m) => (*) => SetCraft(m)
+
+SetCraft(m) {
+    global Craft, Aim
+    if Working
+        return
+    if (Craft != m)
+        Craft := m, Aim := ""
+    IniWrite(Craft, IniPath, "Options", "Craft"), IniWrite(Aim, IniPath, "Options", "Aim")
+    RefreshUI()
+    if Pick
+        DrawRecipe()
+}
+
+; Ores needed for the kind being aimed for, or 0.
+AimCount() {
+    for t in CRAFTS[Craft]
+        if (t[1] = Aim)
+            return t[2]
+    return 0
+}
+
+AimMenu(*) {
+    m := Menu()
+    choose(name, count, *) {
+        global Aim := name, JunkPer
+        if Working
+            return
+        if count
+            JunkPer := count
+        IniWrite(Aim, IniPath, "Options", "Aim")
+        SaveJunk()
+        DrawRecipe()
+        RefreshUI()
+    }
+    if !CRAFTS[Craft].Length {
+        m.Add("No ore amounts known for golems yet", (*) => 0)
+        m.Disable("1&")
+    } else {
+        m.Add("Anything", (*) => choose("", 0))
+        for t in CRAFTS[Craft]
+            m.Add(t[1] "`t" t[2] " ores", ChooseFn(choose, t[1], t[2]))
+    }
+    m.Show()
+}
+
+ChooseFn(f, name, count) => (*) => f(name, count)
+
+; Which tab is lit in the forge menu, or "" when it can't tell.
+CurrentTab(g) {
+    best := "", top := 0, next := 0
+    for name, x in TAB_X {
+        b := RefGrab(g, x - 80, TAB_Y - 22, 160, 44), sum := 0, n := 0, i := 0
+        while (i < b.w * b.h) {
+            sum += Hi(NumGet(b.p, i * 4, "uint")), n++
+            i += 7
+        }
+        v := sum / n
+        if (v > top)
+            next := top, top := v, best := name
+        else
+            next := Max(next, v)
+    }
+    return top > next * 1.5 ? best : ""
+}
+
+; Switches the forge menu to what should be crafted. Returns "" when it's on.
+SelectCraft(g) {
+    if (CurrentTab(g) = Craft)
+        return ""
+    ; ores already in the slots belong to the other tab
+    Status("Switching to " Craft ".")
+    loop 3 {
+        MoveTo(Round(g.cx + (TAB_X[Craft] - 1280) * g.k), Round(g.top + TAB_Y * g.k))
+        Sleep 180
+        if (!Working || !WinActive(WinMatch))
+            return "Stopped."
+        ClickHere(65)
+        t := Now()
+        while (Now() - t < 1500) {
+            Sleep 60
+            if (CurrentTab(g) = Craft) {
+                ParkCursor(g)
+                Sleep 300
+                StillList(g)
+                return ""
+            }
+        }
+    }
+    return Fail(g, "Couldn't switch the forge to " Craft ". Is it unlocked?")
 }
 
 ; Waits until the list stops moving.
@@ -604,7 +710,7 @@ ScrollTop(g) {
 }
 
 ScanOres() {
-    global Ores
+    global Ores, LastScan
     g := FocusGame()
     if (!g || !MenuOpen(g))
         return "Open the forge menu first, so the ore list is showing."
@@ -661,7 +767,7 @@ ScanOres() {
                 o.id := "#" Format("{:06X}{:06X}", o.fp[24], o.fp[37])
         }
     }
-    Ores := found
+    Ores := found, LastScan := Now()
     SaveOres()
     if stuck {
         Log("the list wouldn't scroll")
@@ -705,7 +811,9 @@ AddOres() {
     g := FocusGame()
     if (!g || !MenuOpen(g))
         return "Open the forge menu first, so the ore list is showing."
-    err := FillSlots(g, Recipe)
+    err := SelectCraft(g)
+    if (err = "")
+        err := FillSlots(g, Recipe)
     return err != "" ? err : Working ? "Ores added. Press FORGE! when you're ready." : ""
 }
 
@@ -934,10 +1042,16 @@ WriteSaved(list) {
 }
 
 ; ---------- picker window ----------
+; Opening it with the forge menu on screen reads the ores right away.
 OpenPicker(*) {
     global Pick
+    detect := false
+    if !Working
+        try detect := (Now() - LastScan > 60000) && (g := Geometry()) && !LoopOn && MenuOpen(g)
     if Pick {
         Pick.win.Show()
+        if detect
+            DetectOres()
         return
     }
     w := Gui("-MaximizeBox", "Forge Macro: choose ores")
@@ -949,7 +1063,7 @@ OpenPicker(*) {
     DllCall("SendMessage", "ptr", Pick.search.Hwnd, "uint", 0x1501, "ptr", 1, "wstr", "Search ores")   ; hint text
     Pick.search.OnEvent("Change", (c, *) => (Pick.query := c.Value, Pick.row := 0, DrawTiles()))
     Pick.rarBtn := Btn(w, "x254 y14 w130 h30", "Any rarity", "35302D", "s10 norm cF2EDE8", RarityMenu)
-    Pick.scan := Btn(w, "x392 y14 w170 h30", "Scan my ores", "D9681D", "s10 bold cFFFFFF", (*) => StartJob(ScanOres))
+    Pick.scan := Btn(w, "x392 y14 w170 h30", "Detect again", "35302D", "s10 norm cF2EDE8", DetectOres)
     w.SetFont("s9 norm cB8AFA8")
     Pick.info := w.AddText("x16 y54 w546 h18", "")
 
@@ -994,8 +1108,10 @@ OpenPicker(*) {
     w.AddText("x" x " y368 w90 h18", "ores")
     w.AddText("x" (x + 100) " y368 w230 h18", "multiplier (estimate)")
     w.SetFont("s10 norm cF2EDE8")
-    Pick.weapon := w.AddText("x" x " y402 w330 h42", "")
-    Pick.stock := w.AddText("x" x " y446 w330 h22", "")
+Pick.aim := Btn(w, "x" x " y398 w330 h28", "", "35302D", "s10 norm cF2EDE8", AimMenu)
+    w.SetFont("s10 norm cF2EDE8")
+    Pick.weapon := w.AddText("x" x " y432 w330 h20", "")
+    Pick.stock := w.AddText("x" x " y454 w330 h22", "")
 
     w.SetFont("s10 norm cF2EDE8")
     Pick.junk := w.AddText("x" x " y484 w200 h30 +0x200", "")
@@ -1015,6 +1131,23 @@ OpenPicker(*) {
     DllCall("dwmapi\DwmSetWindowAttribute", "ptr", w.Hwnd, "int", 20, "int*", 1, "int", 4)
     DrawPicker()
     w.Show("w936 h640")
+    if detect
+        DetectOres()
+}
+
+; Reads the ores, then brings the picker back to the front.
+DetectOres(*) {
+    StartJob(DetectJob)
+}
+
+DetectJob() {
+    msg := ScanOres()
+    if Pick {
+        Pick.win.Show()
+        if (msg != "")
+            Pick.info.Text := msg
+    }
+    return msg
 }
 
 AddFn(i, d) => (*) => ClickTile(i, d)
@@ -1169,7 +1302,7 @@ DrawTiles() {
         c.q.SetFont(Junk.Has(o.id) ? "cFF9A8A" : "cF0904F")
         c.q.Text := Junk.Has(o.id) ? "junk" : n ? "using " n : ""
     }
-    Pick.info.Text := Pick.marking ? "Click ores to mark or unmark them as junk." : Ores.Length ? "Click an ore to add one. Counts are from your last scan." : "Open the forge menu in Roblox, then press Scan my ores."
+    Pick.info.Text := Pick.marking ? "Click ores to mark or unmark them as junk." : Ores.Length ? "Click an ore to add one. Counts are from your last scan." : "Open the forge menu in Roblox, then press Detect again."
     total := Ceil(shown.Length / 5)
     Pick.rows.Text := !Ores.Length ? "" : !shown.Length ? "No ores match." : shown.Length " ores, rows " (Pick.row + 1) " to " Min(total, Pick.row + 4) " of " total
 }
@@ -1209,14 +1342,16 @@ DrawRecipe() {
     Pick.name.Text := RecipeName != "" ? RecipeName : "Saved recipes"
     Pick.total.Text := total
     Pick.avg.Text := total && !unread ? Format("{:.2f}x", sum / known) : "-"
-    best := "", next := ""
-    for t in WEAPONS {
+    Pick.aim.Text := Craft ": " (AimCount() ? Aim ", " AimCount() " ores" : "anything") "  (change)"
+    need := AimCount(), best := "", next := ""
+    for t in CRAFTS[Craft] {
         if (total >= t[2])
             best := t[1]
         else if (next = "")
-            next := t[1] " needs " t[2] "."
+            next := t[1] " at " t[2] "."
     }
-    Pick.weapon.Text := (best != "" ? "Enough ores for up to a " best ". " : "Forging needs at least 3 ores. ") . (best != "" ? next : "")
-    Pick.stock.Text := !total ? "" : forges ? "Your ores cover " forges (forges = 1 ? " forge." : " forges.") : "You don't have enough ores for this."
+    Pick.weapon.Text := need ? (total >= need ? "Enough ores for that." : "Your recipe has " total " of " need " ores.")
+        : total < 3 ? "Forging needs at least 3 ores." : best = "" ? "" : "Best odds up to " best ". " (next != "" ? "Next: " next : "")
+    Pick.stock.Text := total < 3 ? "" : forges ? "Your ores cover " forges (forges = 1 ? " forge." : " forges.") : "You don't have enough ores for this."
     Pick.stock.SetFont(forges ? "c8FD79A" : "cFFB27D")
 }

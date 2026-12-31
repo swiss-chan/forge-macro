@@ -1,12 +1,14 @@
 ; ============================================================
 ;  Auto forge: repeats a recipe, or uses up ores marked as junk.
-;  It only starts after you confirm what it will use, and it
-;  checks the slots before every FORGE!.
+;  It reads your ores first, and shows what it will use before
+;  the first run. It checks the slots before every FORGE!.
 ; ============================================================
 
 global Junk := Map()         ; ore id -> true
 global JunkPer := 3          ; ores to put in each junk forge
 global ForgeLimit := 1       ; 0 = as many as the ores allow
+global UseJunk := IniRead(IniPath, "Options", "Use", "Recipe") = "Junk"
+global Confirmed := ""       ; the plan that was last agreed to
 
 LoadJunk() {
     global Junk := Map(), JunkPer, ForgeLimit
@@ -48,12 +50,18 @@ ToggleJunk(o) {
     }
     SaveJunk()
     DrawPicker()
+    RefreshUI()
 }
 
 ChangeJunkPer(d) {
-    global JunkPer := Max(3, Min(60, JunkPer + d))
+    global JunkPer := Max(3, Min(60, JunkPer + d)), Aim
+    if (Aim != "" && JunkPer != AimCount()) {
+        Aim := ""
+        IniWrite("", IniPath, "Options", "Aim")
+    }
     SaveJunk()
     DrawRecipe()
+    RefreshUI()
 }
 
 ; 1 to 99, and below 1 is "Max": keep going until the ores run out.
@@ -113,46 +121,94 @@ CountForges(junk) {
     return n
 }
 
-StartAuto(junk) {
-    if Working {
-        Status("Press F6 to stop what it's doing first.")
+SetUseJunk(on) {
+    global UseJunk
+    if Working
         return
+    UseJunk := on
+    IniWrite(on ? "Junk" : "Recipe", IniPath, "Options", "Use")
+    RefreshUI()
+}
+
+; One line for the panel.
+PlanText() {
+    if UseJunk
+        return Junk.Count ? Junk.Count (Junk.Count = 1 ? " junk ore" : " junk ores") ", " JunkPer " per forge" : "No junk marked yet"
+    n := RecipeTotal()
+    return n ? (RecipeName != "" ? RecipeName ", " : "") n (n = 1 ? " ore" : " ores") : "No recipe yet"
+}
+
+; Everything that decides what gets used and what happens to the items.
+PlanKey() {
+    s := Mode "/" Craft "/" After "/" ForgeLimit "/" (UseJunk ? "junk " JunkPer : "recipe " RecipeText(Recipe))
+    if UseJunk
+        for id in Junk
+            s .= "|" id
+    return s
+}
+
+StartCrafting() {
+    if (UseJunk ? !Junk.Count : !Recipe.Length)
+        return Status(UseJunk ? "Mark some junk first, under Choose ores." : "Choose a recipe first, under Choose ores.")
+    if (!UseJunk && RecipeTotal() < 3)
+        return Status("Forging needs at least 3 ores.")
+    StartJob(CraftJob)
+}
+
+CraftJob() {
+    global Confirmed
+    junk := UseJunk
+    g := FocusGame()
+    if (!g || !MenuOpen(g))
+        return "Open the forge menu first, so the ore list is showing."
+    if ((err := SelectCraft(g)) != "")
+        return err
+    if (Now() - LastScan > 60000) {
+        seen := LastScan, msg := ScanOres()
+        if !Working
+            return ""
+        if (LastScan = seen)
+            return msg
     }
     can := CountForges(junk), names := ""
     if junk {
         for s in JunkStock()
             names .= "`n   " OreLabel(OreById(s.id), s.id) " (" s.n ")"
-        if (names = "")
-            return Status("Mark some junk first, under Choose ores.")
     } else {
         for r in Recipe
             names .= "`n   " r.q " " OreLabel(OreById(r.id), r.id)
-        if (names = "")
-            return Status("Choose a recipe first.")
-        if (RecipeTotal() < 3)
-            return Status("Forging needs at least 3 ores.")
     }
     if !can
-        return Status("There aren't enough ores for that. Scan again if you have more.")
+        return junk ? "There isn't enough junk left to forge." : "You don't have enough ores for that recipe."
     times := ForgeLimit ? Min(ForgeLimit, can) : can
-    item := After = "Delete" ? "Every finished item will be DELETED." : After = "Keep" ? "Every finished item will be kept." : "It will wait for you to choose what happens to each item."
-    text := "Forge " (times = 1 ? "once" : "up to " times " times") (junk ? ", using up " JunkPer " junk ores at a time from:" : ", each time using:") names
-        . "`n`n" item "`n`nThe ores can't be recovered. Fast Forge must be on, and the forge menu open. F6 stops it."
-    if (MsgBox(text, "Forge Macro", "OKCancel Icon? Default2 262144") = "OK")
-        StartJob(() => AutoForge(junk, times))
+    if (Confirmed != PlanKey()) {
+        item := After = "Delete" ? "Every finished item will be DELETED." : After = "Keep" ? "Every finished item will be kept." : "It will wait for you to choose what happens to each item."
+        text := "Craft: " Craft (AimCount() ? ", aiming for " Aim : "") "`n`nForge " (times = 1 ? "once" : "up to " times " times") (junk ? ", using up " JunkPer " junk ores at a time from:" : ", each time using:") names
+            . "`n`n" item "`n`nThe ores can't be recovered. Fast Forge must be on. F6 stops it."
+        if (MsgBox(text, "Forge Macro", "OKCancel Icon? Default2 262144") != "OK")
+            return "Nothing was forged."
+        if !Working
+            return ""
+        Confirmed := PlanKey()
+    }
+    return AutoForge(junk, times)
 }
 
 AutoForge(junk, times) {
     g := FocusGame()
     if (!g || !MenuOpen(g))
         return "Open the forge menu first, so the ore list is showing."
+    if ((err := SelectCraft(g)) != "")
+        return err
     made := 0, retries := 0
     while (made < times && Working) {
         items := junk ? JunkMix(JunkStock(), JunkPer) : Recipe
         if !items.Length
             break
         short := 0
-        err := FillSlots(g, items, &short)
+        err := SelectCraft(g)               ; the menu may come back on another tab
+        if (err = "")
+            err := FillSlots(g, items, &short)
         if !Working
             return ""
         if (err != "") {

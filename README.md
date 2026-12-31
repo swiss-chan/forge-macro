@@ -15,9 +15,10 @@ Everything it saves goes in a **ForgeMacro data** folder next to the app: settin
 
 ## Use
 
-1. Turn on **Fast Forge** in the game.
-2. Press **F6** to start the macro.
-3. Choose your ores and press **FORGE!** yourself.
+Turn on **Fast Forge** in the game, then pick a mode on the panel:
+
+- **Auto minigame**: you choose the ores and press **FORGE!**. The macro breaks the mold and clicks the rings. Press **F6** before you forge.
+- **Auto crafting**: the macro does all of it and repeats. Open the forge menu and press **F6**.
 
 | Key | Action |
 |---|---|
@@ -31,27 +32,30 @@ If you get "Great" instead of "Perfect", press F7 two or three times.
 
 ### Choosing ores
 
-1. Open the forge menu in the game, press **Choose ores**, then **Scan my ores**. The macro scrolls through your ore list and reads the names and counts.
-2. Click ores to build a recipe of up to four types. You can save recipes and load them later.
-3. With the forge slots empty, press **F9** to add the ores. Then press **FORGE!** yourself.
+Open the forge menu in the game, then press **Choose ores**. The macro scrolls through your list and reads the names and counts by itself. Auto crafting also reads them again when it starts, if the last read is over a minute old.
 
-F6 stops a scan or an add. Scan again when you have new ores.
-
-### Auto forge
-
-Auto forge fills the slots, presses **FORGE!**, plays the minigame, deals with the item, and starts over. Before it begins, it shows what it will use and asks you to confirm. The ores can't be recovered.
-
-- **Auto forge count** is the most forges it will do. Go below 1 for **Max**, which keeps going until the ores run out.
-- **Repeat recipe** uses your chosen recipe each time.
-- **Use up junk** only uses ores you marked. To mark them, press **Choose ores**, then **Mark junk**, and click the ores. Ores starred in the game are never used as junk.
-
-It stops if the slots don't show the right amounts, an ore runs out, or a screen doesn't appear. F6 stops it at any time.
+Click ores to build a recipe of up to four types. You can save recipes and load them later. **F9** adds the recipe to the forge slots without forging.
 
 It reads best with Roblox maximized on a 2560 x 1440 screen. At other sizes, some counts can be wrong.
 
-**Finished item** decides what happens on the results screen:
+### Choosing what to craft
 
-- **Ask me** leaves it to you.
+**Craft** on the panel picks **Weapon**, **Armor** or **Golem**. The macro switches the forge menu to that tab before it adds any ores.
+
+The kind of weapon or armor depends on how many ores go in. In **Choose ores**, press the **Weapon: anything** button to aim for one, such as a Great Axe. That sets the ores per junk forge, and shows how many more your recipe needs. More ores only improve the odds, so you can still get something else.
+
+### Auto crafting
+
+Each time it fills the slots, presses **FORGE!**, plays the minigame, deals with the item, and starts over. The first time you use a plan, it shows what it will use and asks you to confirm. The ores can't be recovered.
+
+- **Using** switches between your **Recipe** and your **Junk**. To mark junk, press **Choose ores**, then **Mark junk**, and click the ores. Ores starred in the game are never used as junk.
+- **How many forges** is the most it will do. Go below 1 for **Max**, which keeps going until the ores run out.
+
+It stops if the slots don't show the right amounts, an ore runs out, or a screen doesn't appear. F6 stops it at any time.
+
+### Finished item
+
+- **Ask me** leaves the results screen to you.
 - **Keep** presses Accept.
 - **Delete** presses the trash button for every item, rare ones included. It switches off when you close the app.
 
