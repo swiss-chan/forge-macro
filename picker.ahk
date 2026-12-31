@@ -11,7 +11,7 @@ global Recipe := []          ; [{id, q}], at most 4
 global RecipeName := ""
 global Working := false      ; a scan or add is running
 global LoopOn := false       ; MainLoop is running
-global OreDir := A_ScriptDir "\ores"
+global OreDir := DataDir "\ores"
 global Pick := 0
 
 global TILE_W := 102, TILE_H := 100, COL_STEP := 113, ROW_STEP := 116.3
@@ -744,7 +744,7 @@ Fail(g, msg) {
     Log("add stopped: " msg "  slots: " Join(ReadSlots(g)))
     try {
         b := RefGrab(g, 0, 0, 2560, 1408)
-        SaveBmp(A_ScriptDir "\ForgeMacro-debug.bmp", b.p, b.w, b.h)
+        SaveBmp(DataDir "\ForgeMacro-debug.bmp", b.p, b.w, b.h)
     }
     return msg
 }

@@ -11,6 +11,8 @@ It only looks at the screen and moves and clicks the mouse. It doesn't read the 
 
 You don't need AutoHotkey. Each time it opens, the app checks this repo and updates itself if there's a newer version. Settings are kept.
 
+Everything it saves goes in a **ForgeMacro data** folder next to the app: settings, recipes, scanned ores and the log. If you move the app, move that folder with it.
+
 ## Use
 
 1. Turn on **Fast Forge** in the game.
@@ -57,7 +59,7 @@ Only one copy runs at a time. Opening it again closes the old one.
 
 ## If something goes wrong
 
-`ForgeMacro.log`, next to the app, records each mold, ring and item. If adding ores fails, `ForgeMacro-debug.bmp` is a picture of the game window at that moment. Keep the panel off the anvil, because it hides the rings from the macro.
+`ForgeMacro.log`, in the **ForgeMacro data** folder, records each mold, ring and item. If adding ores fails, `ForgeMacro-debug.bmp` is a picture of the game window at that moment. Keep the panel off the anvil, because it hides the rings from the macro.
 
 ## Releasing a new version
 

@@ -2,7 +2,7 @@
 #SingleInstance Force
 ;@Ahk2Exe-SetName Forge Macro
 ;@Ahk2Exe-SetDescription Forge Macro
-;@Ahk2Exe-SetVersion 1.2.0
+;@Ahk2Exe-SetVersion 1.2.1
 ;@Ahk2Exe-SetMainIcon icon.ico
 ; ============================================================
 ;  The Forge - hammering minigame macro (Fast Forge)
@@ -20,7 +20,7 @@
 ;  It only clicks while Roblox is the active window.
 ; ============================================================
 
-global Version    := "1.2.0"   ; keep in step with SetVersion above and version.txt
+global Version    := "1.2.1"   ; keep in step with SetVersion above and version.txt
 global UpdateUrl  := "https://raw.githubusercontent.com/swiss-chan/forge-macro/main/"
 
 ; ---------- settings ----------
@@ -28,11 +28,13 @@ global WinMatch   := "ahk_exe RobloxPlayerBeta.exe"
 global RefHeight  := 1408     ; window height the numbers below were measured at
 global RefTarget  := 75       ; ring radius (px) when it overlaps the inner circle
 global WhiteMin   := 225      ; how white a pixel must be to count as the ring
-global IniPath    := A_ScriptDir "\ForgeMacro.ini"
-global LogPath    := A_ScriptDir "\ForgeMacro.log"
+global DataDir    := A_ScriptDir "\ForgeMacro data"      ; everything the app saves
+global IniPath    := DataDir "\ForgeMacro.ini"
+global LogPath    := DataDir "\ForgeMacro.log"
 ; ------------------------------
 
 CloseOtherCopies()
+PrepareDataDir()
 
 DllCall("SetThreadDpiAwarenessContext", "ptr", -4, "ptr")
 DllCall("winmm\timeBeginPeriod", "uint", 1)
@@ -121,14 +123,14 @@ ToggleMold(*) {
 CheckForUpdate() {
     if !A_IsCompiled
         return
-    old := A_ScriptFullPath ".old"
-    if FileExist(old) {                     ; left behind by the last update
+    old := DataDir "\previous version.exe"
+    for left in [old, A_ScriptFullPath ".old"] {    ; left behind by the last update
         loop 10 {
-            try {
-                FileDelete(old)
+            if !FileExist(left)
                 break
-            }
-            Sleep 200
+            try FileDelete(left)
+            catch
+                Sleep 200
         }
     }
     if (A_Args.Length && A_Args[1] = "/updated") {
@@ -136,7 +138,7 @@ CheckForUpdate() {
         return
     }
     Status("Checking for updates.")
-    new := A_ScriptFullPath ".new"
+    new := DataDir "\download.tmp"
     try {
         info := StrSplit(Trim(Fetch("version.txt", 4000).ResponseText, " `r`n`t"), "`n", " `r`t")
         if (info.Length < 2 || !RegExMatch(info[1], "^\d+(\.\d+)+$") || VerCompare(info[1], Version) <= 0) {
@@ -192,6 +194,26 @@ Sha256(ptr, size) {
     loop 32
         hex .= Format("{:02x}", NumGet(out, A_Index - 1, "uchar"))
     return hex
+}
+
+; Makes the data folder and moves in files that versions up to 1.2.0 kept
+; beside the app.
+PrepareDataDir() {
+    try DirCreate(DataDir)
+    for name in ["ForgeMacro.ini", "ForgeMacro.log", "ForgeMacro-debug.bmp"] {
+        from := A_ScriptDir "\" name
+        if !FileExist(from)
+            continue
+        try {
+            if FileExist(DataDir "\" name)
+                FileDelete(from)            ; an old copy, already moved once
+            else
+                FileMove(from, DataDir "\" name)
+        }
+    }
+    ; only a folder this app made has a list.txt in it
+    if (FileExist(A_ScriptDir "\ores\list.txt") && !DirExist(DataDir "\ores"))
+        try DirMove(A_ScriptDir "\ores", DataDir "\ores")
 }
 
 ; #SingleInstance only covers the same file. This also closes copies that were
