@@ -2,7 +2,7 @@
 #SingleInstance Force
 ;@Ahk2Exe-SetName Forge Macro
 ;@Ahk2Exe-SetDescription Forge Macro
-;@Ahk2Exe-SetVersion 1.3.0
+;@Ahk2Exe-SetVersion 1.4.0
 ;@Ahk2Exe-SetMainIcon icon.ico
 ; ============================================================
 ;  The Forge - hammering minigame macro (Fast Forge)
@@ -20,13 +20,13 @@
 ;  It only clicks while Roblox is the active window.
 ; ============================================================
 
-global Version    := "1.3.0"   ; keep in step with SetVersion above and version.txt
+global Version    := "1.4.0"   ; keep in step with SetVersion above and version.txt
 global UpdateUrl  := "https://raw.githubusercontent.com/swiss-chan/forge-macro/main/"
 
 ; ---------- settings ----------
 global WinMatch   := "ahk_exe RobloxPlayerBeta.exe"
 global RefHeight  := 1408     ; window height the numbers below were measured at
-global RefTarget  := 75       ; ring radius (px) when it overlaps the inner circle
+global RefTarget  := 76       ; ring radius (px) when it overlaps the inner circle
 global WhiteMin   := 225      ; how white a pixel must be to count as the ring
 global DataDir    := A_ScriptDir "\ForgeMacro data"      ; everything the app saves
 global IniPath    := DataDir "\ForgeMacro.ini"
@@ -52,6 +52,7 @@ global UI := 0
 #Include ores.ahk
 #Include picker.ahk
 #Include auto.ahk
+#Include rings.ahk
 ; What to do with the finished item: Ask, Keep or Delete. Delete is never
 ; remembered, so it can't still be on by accident the next time you start.
 global After := IniRead(IniPath, "Options", "After", "Ask") = "Keep" ? "Keep" : "Ask"
@@ -260,8 +261,9 @@ CloseOtherCopies() {
 ; ---------- control panel ----------
 BuildUI() {
     global UI := {status: "", rings: 0}
-    ; E0x08000000 = clicking the panel does not take focus from Roblox
-    w := Gui("+AlwaysOnTop -MaximizeBox -MinimizeBox +E0x08000000", "Forge Macro " Version)
+    ; E0x08040000 = clicking the panel does not take focus from Roblox, and it
+    ; still gets a taskbar button, so it can be minimized and brought back
+    w := Gui("+AlwaysOnTop -MaximizeBox +MinimizeBox +E0x08040000", "Forge Macro " Version)
     w.BackColor := "1B1918"
     w.MarginX := 14, w.MarginY := 12
     UI.win := w
@@ -298,7 +300,7 @@ BuildUI() {
     w.SetFont("s9 bold cF2EDE8")
     UI.count := w.AddText("x134 yp w112 Right", "0")
     w.SetFont("s9 norm cA79F98")
-    w.AddText("x14 y+6 w120", "Last ring speed")
+    w.AddText("x14 y+6 w120", "Perfect / Great / other")
     w.SetFont("s9 bold cF2EDE8")
     UI.speed := w.AddText("x134 yp w112 Right", "-")
 
@@ -366,6 +368,8 @@ OnScreen(x, y) {
 SavePos(why := "", *) {
     if (why != "")
         Log("closed (" why ")")
+    if (WinGetMinMax(UI.win) = -1)          ; minimized windows report a fake position
+        return
     try {
         UI.win.GetPos(&x, &y)
         IniWrite(x, IniPath, "Window", "X")
@@ -423,8 +427,12 @@ Status(msg) {
 ; The panel must not sit on top of the area where rings appear.
 PanelInWay(g) {
     try {
+        if (WinGetMinMax(UI.win) = -1)
+            return false
         UI.win.GetPos(&x, &y, &w, &h)
-        return x < g.x0 + g.w && x + w > g.x0 && y < g.y0 + g.h && y + h > g.y0
+        ; rings stay out of the outer fifth of the screen
+        l := g.left + g.cw * 0.2, r := g.left + g.cw * 0.8
+        return x < r && x + w > l && y < g.top + g.ch * 0.95 && y + h > g.top + g.ch * 0.05
     }
     return false
 }
@@ -490,79 +498,19 @@ Walk(x, y, dx, dy, n) {
 }
 
 ; ---------- ring detection ----------
-; First sighting: find a horizontal chord of the ring, then its center.
-FindRing(g) {
-    Grab(g.x0, g.y0, g.w, g.h)
-    rowStep := Max(8, Round(24 * g.s))
-    y := g.y0
-    while (y < g.y0 + g.h) {
-        left := CoarseEdge(g.x0, y, g.w, 1)
-        if (left >= 0) {
-            right := CoarseEdge(g.x0 + g.w - 1, y, g.w, -1)
-            if (right - left > 20 * g.s) {
-                cx := (left + right) // 2
-                a := Walk(cx, g.y0, 0, 1, g.h)
-                b := Walk(cx, g.y0 + g.h - 1, 0, -1, g.h)
-                if (a >= 0 && b >= 0) {
-                    top := g.y0 + a, bot := g.y0 + g.h - 1 - b
-                    cy := (top + bot) // 2, r := (bot - top) / 2
-                    if (r > 60 * g.s && r < 175 * g.s) {
-                        m := Measure(g, cx, cy, false)
-                        if (m && Abs(m.r - r) <= 5 * g.s)
-                            return {x: m.x, y: m.y, r: m.r}
-                    }
-                }
-            }
-        }
-        y += rowStep
-    }
-    return 0
-}
-
-CoarseEdge(x, y, n, dir) {
-    p := Cap.bits + ((y - Cap.y) * Cap.w + (x - Cap.x)) * 4
-    lim := WhiteMin
-    loop n // 3 {
-        c := NumGet(p, "uint")
-        if ((c & 0xFF) >= lim && ((c >> 8) & 0xFF) >= lim && ((c >> 16) & 0xFF) >= lim)
-            return x + (A_Index - 1) * 3 * dir
-        p += 12 * dir
-    }
-    return -1
-}
-
-; Known center: walk in from outside on four sides and check they agree.
-Measure(g, cx, cy, doGrab := true) {
-    m := Round(178 * g.s)
-    x0 := Max(g.x0, cx - m), x1 := Min(g.x0 + g.w - 1, cx + m)
-    y0 := Max(g.y0, cy - m), y1 := Min(g.y0 + g.h - 1, cy + m)
-    if (cx <= x0 || cx >= x1 || cy <= y0 || cy >= y1)
-        return 0
-    if doGrab
-        Grab(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
-    l := Walk(x0, cy, 1, 0, cx - x0), r := Walk(x1, cy, -1, 0, x1 - cx)
-    t := Walk(cx, y0, 0, 1, cy - y0), b := Walk(cx, y1, 0, -1, y1 - cy)
-    if (l < 0 || r < 0 || t < 0 || b < 0)
-        return 0
-    L_ := x0 + l, R_ := x1 - r, T_ := y0 + t, B_ := y1 - b
-    rh := (R_ - L_) / 2, rv := (B_ - T_) / 2
-    tol := Max(3, 5 * g.s)
-    if (Abs(rh - rv) > tol || Abs((L_ + R_) / 2 - cx) > tol || Abs((T_ + B_) / 2 - cy) > tol)
-        return 0
-    return {x: Round((L_ + R_) / 2), y: Round((T_ + B_) / 2), r: (rh + rv) / 2}
-}
-
 ; The inner circle turns green shortly before the overlap. Its outer edge
 ; gives the true target size, so other window sizes calibrate themselves.
 GreenEdge(g, cx, cy) {
-    r := Round(110 * g.s)
+    a := GreenSide(g, cx, cy, 1), b := GreenSide(g, cx, cy, -1)
+    return (a && b && Abs(a - b) <= 8 * g.s) ? (a + b) / 2 : 0
+}
+
+GreenSide(g, cx, cy, dir) {
+    r := Round(95 * g.s)
     while (r > 45 * g.s) {
-        if (cx + r < Cap.x + Cap.w) {
-            c := Px(cx + r, cy)
-            gr := (c >> 8) & 0xFF
-            if (gr > (c >> 16) + 50 && gr > (c & 0xFF) + 50)
-                return r
-        }
+        c := Px(cx + r * dir, cy), gr := (c >> 8) & 0xFF
+        if (gr > (c >> 16) + 50 && gr > (c & 0xFF) + 50)
+            return r
         r -= 1
     }
     return 0
@@ -785,8 +733,8 @@ Geometry() {
         return 0
     s := wh / RefHeight
     return {s: s, k: wh / 1417, cx: wx + ww // 2, top: wy, left: wx, cw: ww, ch: wh
-          , x0: wx + Round(ww * 0.20), y0: wy + Round(wh * 0.10)
-          , w: Round(ww * 0.60), h: Round(wh * 0.75)}
+          , x0: wx + Round(ww * 0.03), y0: wy + Round(wh * 0.02)
+          , w: Round(ww * 0.94), h: Round(wh * 0.96)}
 }
 
 ; ---------- main ----------
@@ -813,7 +761,7 @@ WatchForge() {
         if (lastH != g.s)
             target := RefTarget * g.s, lastH := g.s
 
-        Status(PanelInWay(g) ? "Move this panel to the side. It's covering the ring area." : "Watching for the mold and rings.")
+        Status(PanelInWay(g) ? "Move this panel to the side, so it can't cover a ring." : "Watching for the mold and rings.")
 
         ring := FindRing(g)
         if ring {
@@ -851,80 +799,6 @@ WatchForge() {
         Sleep 1
     }
     Log("--- stopped")
-}
-
-TrackRing(g, ring, target) {
-    cx := ring.x, cy := ring.y
-    ts := [], rs := [], green := 0, misses := 0, peak := ring.r
-    start := Now(), due := 0, moved := false
-    MoveTo(cx, cy)
-
-    while (Active() && Now() - start < 4000) {
-        t0 := Now()
-        m := Measure(g, cx, cy)
-        t := (t0 + Now()) / 2
-        if !m {
-            if (++misses > 6 && !due)
-                return target
-        } else {
-            misses := 0
-            if (m.r >= peak - 1) {              ; still popping in: start over
-                peak := Max(peak, m.r)
-                ts := [], rs := []
-            } else if (!rs.Length || rs[rs.Length] - m.r > 0.4 * g.s) {
-                ts.Push(t), rs.Push(m.r)
-                if (rs.Length > 14)
-                    ts.RemoveAt(1), rs.RemoveAt(1)
-            }
-            if (m.r < target * 1.3) {
-                e := GreenEdge(g, cx, cy)
-                if (e > green) {
-                    green := e
-                    est := e * RefTarget / 78
-                    if (est > 0.6 * target && est < 1.6 * target)
-                        target := est
-                }
-            }
-            if (rs.Length >= 5) {
-                p := Predict(ts, rs, target)
-                if p
-                    due := p
-            }
-        }
-        if (due && Now() + 22 >= due + OffsetMs)
-            break
-    }
-    if (!Active() || !due)
-        return target
-
-    while (Now() < due + OffsetMs)
-        continue
-    late := Now() - due - OffsetMs
-    ClickHere()
-    Log(Format("ring at {},{}  speed {:.0f} px/s  target {:.1f}  late {:.1f} ms"
-        , cx, cy, Slope(ts, rs) * -1000, target, late))
-
-    global RingsNow, LastRing
-    RingsNow++, LastRing := Now()
-    UI.count.Text := ++UI.rings
-    UI.speed.Text := Format("{:.0f} px/s", Slope(ts, rs) * -1000)
-
-    ; Wait for this ring to go away, or for a new one to grow in its place.
-    t1 := Now(), gone := 0, low := target
-    while (Active() && Now() - t1 < 600) {
-        m := Measure(g, cx, cy)
-        if !m {
-            if (++gone >= 3)
-                break
-        } else {
-            gone := 0
-            if (m.r > low + 15 * g.s)
-                break
-            low := Min(low, m.r)
-        }
-        Sleep 1
-    }
-    return target
 }
 
 Slope(ts, rs) {

@@ -28,7 +28,9 @@ Turn on **Fast Forge** in the game, then pick a mode on the panel:
 | F9 | Add your recipe to the forge slots |
 | F10 | Quit |
 
-If you get "Great" instead of "Perfect", press F7 two or three times.
+The macro learns your computer's delay from where its clicks land, so the timing settles over the first few rings. F7 and F8 are only needed if it keeps being early or late. The panel counts how many rings were Perfect, Great or anything else.
+
+You can minimize the panel. The keys still work, and its taskbar button brings it back.
 
 ### Choosing ores
 

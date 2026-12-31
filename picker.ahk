@@ -21,11 +21,11 @@ global LIST_X := 1885, LIST_Y := 460, LIST_W := 562, LIST_H := 539
 global VIEW_TOP := 11        ; the list itself starts this far down
 global RARITIES := ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical", "Relic", "Divine", "Exotic"]
 
-; What gets crafted. The number is how many ores the game shows as the target
-; for each kind (weapons), or the count with the best odds (armor, from Game8).
+; What gets crafted. The number is the ore amount the game's Forge Chances panel
+; shows for each kind. Kinds that haven't been seen there yet are left out.
 global CRAFTS := Map(
     "Weapon", [["Dagger", 3], ["Straight Sword", 9], ["Axe", 18], ["Katana", 18], ["Sword and Shield", 18], ["Great Sword", 24], ["Spear", 24], ["Great Axe", 31]],
-    "Armor", [["Light Helmet", 3], ["Light Leggings", 8], ["Light Chestplate", 10], ["Medium Helmet", 13], ["Medium Leggings", 17], ["Medium Chestplate", 21], ["Heavy Helmet", 26], ["Heavy Leggings", 30], ["Heavy Chestplate", 40]],
+    "Armor", [["Light Helmet", 3], ["Medium Leggings", 24], ["Medium Chestplate", 30], ["Heavy Helmet", 35], ["Heavy Leggings", 42]],
     "Golem", [])
 global TAB_X := Map("Armor", 1985, "Weapon", 2178, "Golem", 2372), TAB_Y := 1058
 global Craft := IniRead(IniPath, "Options", "Craft", "Weapon")
