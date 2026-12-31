@@ -22,9 +22,20 @@ You don't need AutoHotkey. Each time it opens, the app checks this repo and upda
 | F6 | Start or stop |
 | F7 | Click 5 ms earlier |
 | F8 | Click 5 ms later |
+| F9 | Add your recipe to the forge slots |
 | F10 | Quit |
 
 If you get "Great" instead of "Perfect", press F7 two or three times.
+
+### Choosing ores
+
+1. Open the forge menu in the game, press **Choose ores**, then **Scan my ores**. The macro scrolls through your ore list and reads the names and counts.
+2. Click ores to build a recipe of up to four types. You can save recipes and load them later.
+3. With the forge slots empty, press **F9** to add the ores. Then press **FORGE!** yourself.
+
+F6 stops a scan or an add. Scan again when you have new ores.
+
+It reads best with a 2560 x 1408 game window. At other sizes, some counts can be wrong.
 
 **Finished item** decides what happens on the results screen:
 
@@ -36,7 +47,7 @@ Only one copy runs at a time. Opening it again closes the old one.
 
 ## If something goes wrong
 
-`ForgeMacro.log`, next to the app, records each mold, ring and item. Keep the panel off the anvil, because it hides the rings from the macro.
+`ForgeMacro.log`, next to the app, records each mold, ring and item. If adding ores fails, `ForgeMacro-debug.bmp` is a picture of the game window at that moment. Keep the panel off the anvil, because it hides the rings from the macro.
 
 ## Releasing a new version
 
@@ -45,4 +56,6 @@ The app compares its own version with line 1 of `version.txt`, then checks the d
 1. Change the version in both places at the top of `ForgeMacro.ahk`.
 2. Compile it with [Ahk2Exe](https://github.com/AutoHotkey/Ahk2Exe), using the 64-bit AutoHotkey v2 base file.
 3. Put the new version and the exe's SHA-256 in `version.txt`.
-4. Push the script, the exe and `version.txt` together to `main`.
+4. Push the scripts, the exe and `version.txt` together to `main`.
+
+Ore names, rarities and multipliers in `ores.ahk` come from the [Bloxinformer wiki](https://bloxinformer.com/wikis/the-forge/ores/).

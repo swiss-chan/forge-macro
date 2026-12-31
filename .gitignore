@@ -2,3 +2,5 @@ ForgeMacro.ini
 ForgeMacro.log
 *.old
 *.new
+ores/
+ForgeMacro-debug.bmp

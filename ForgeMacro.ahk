@@ -2,7 +2,7 @@
 #SingleInstance Force
 ;@Ahk2Exe-SetName Forge Macro
 ;@Ahk2Exe-SetDescription Forge Macro
-;@Ahk2Exe-SetVersion 1.0.1
+;@Ahk2Exe-SetVersion 1.1.0
 ;@Ahk2Exe-SetMainIcon icon.ico
 ; ============================================================
 ;  The Forge - hammering minigame macro (Fast Forge)
@@ -10,6 +10,7 @@
 ;  F6   start / stop
 ;  F7   click 5 ms earlier   (use if you hit too late)
 ;  F8   click 5 ms later     (use if you hit too early)
+;  F9   add the chosen recipe to the forge slots
 ;  F10  quit (or close the panel)
 ;
 ;  It only reads the screen and moves/clicks the mouse.
@@ -18,7 +19,7 @@
 ;  It only clicks while Roblox is the active window.
 ; ============================================================
 
-global Version    := "1.0.1"   ; keep in step with SetVersion above and version.txt
+global Version    := "1.1.0"   ; keep in step with SetVersion above and version.txt
 global UpdateUrl  := "https://raw.githubusercontent.com/swiss-chan/forge-macro/main/"
 
 ; ---------- settings ----------
@@ -45,6 +46,8 @@ global Running := false
 global OffsetMs := Integer(IniRead(IniPath, "Timing", "OffsetMs", "0"))
 global BreakMold := IniRead(IniPath, "Options", "BreakMold", "1") = "1"
 global UI := 0
+#Include ores.ahk
+#Include picker.ahk
 ; What to do with the finished item: Ask, Keep or Delete. Delete is never
 ; remembered, so it can't still be on by accident the next time you start.
 global After := IniRead(IniPath, "Options", "After", "Ask") = "Keep" ? "Keep" : "Ask"
@@ -52,12 +55,14 @@ global RingsNow := 0, LastRing := 0
 global ForgeAt := 0         ; when FORGE! was last pressed
 global Cap := {dc: 0, bmp: 0, bits: 0, w: 0, h: 0, x: 0, y: 0, gw: 0, gh: 0}
 
+LoadOres()
 BuildUI()
 CheckForUpdate()
 
 F6::Toggle()
 F7::Nudge(-5)
 F8::Nudge(5)
+F9::StartJob(AddOres)
 F10::ExitApp
 
 ; Notice (without blocking) when you press the FORGE! button.
@@ -73,7 +78,12 @@ F10::ExitApp
 #HotIf
 
 Toggle(*) {
-    global Running := !Running
+    global Running, Working
+    if Working {                    ; stop a scan or add instead
+        Working := false
+        return
+    }
+    Running := !Running
     if Running {
         if WinExist(WinMatch)
             WinActivate(WinMatch)
@@ -236,6 +246,13 @@ BuildUI() {
         UI.after[m] := Btn(w, "x" x (A_Index = 1 ? " y+6" : " yp") " w74 h28", m = "Ask" ? "Ask me" : m, "35302D", "s9 bold cF2EDE8", SetAfterFn(m))
 
     w.SetFont("s9 norm cA79F98")
+    w.AddText("x14 y+12 w60", "Recipe")
+    w.SetFont("s9 bold cF2EDE8")
+    UI.recipe := w.AddText("x74 yp w172 h18 Right", "")
+    Btn(w, "x14 y+6 w112 h28", "Choose ores", "35302D", "s9 norm cF2EDE8", OpenPicker)
+    UI.add := Btn(w, "x134 yp w112 h28", "Add ores  (F9)", "35302D", "s9 norm cF2EDE8", (*) => StartJob(AddOres))
+
+    w.SetFont("s9 norm cA79F98")
     w.AddText("x14 y+14 w120", "Rings clicked")
     w.SetFont("s9 bold cF2EDE8")
     UI.count := w.AddText("x134 yp w112 Right", "0")
@@ -284,10 +301,12 @@ SavePos(*) {
 }
 
 RefreshUI() {
-    UI.state.Text := Running ? "Running" : "Stopped"
-    UI.state.SetFont(Running ? "c5FCB6B" : "cF2EDE8")
-    UI.start.Text := Running ? "Stop  (F6)" : "Start  (F6)"
-    UI.start.Opt("Background" (Running ? "A33A2E" : "D9681D"))
+    UI.state.Text := Working ? "Working" : Running ? "Running" : "Stopped"
+    n := RecipeTotal()
+    UI.recipe.Text := n ? (RecipeName != "" ? RecipeName ", " : "") n (n = 1 ? " ore" : " ores") : "None chosen"
+    UI.state.SetFont(Running || Working ? "c5FCB6B" : "cF2EDE8")
+    UI.start.Text := Running || Working ? "Stop  (F6)" : "Start  (F6)"
+    UI.start.Opt("Background" (Running || Working ? "A33A2E" : "D9681D"))
     UI.start.Redraw()
     UI.offset.Text := OffsetMs = 0 ? "0 ms" : Abs(OffsetMs) " ms " (OffsetMs < 0 ? "earlier" : "later")
     UI.mold.Text := BreakMold ? "On" : "Off"
@@ -297,7 +316,7 @@ RefreshUI() {
         c.Opt("Background" (After != m ? "35302D" : m = "Delete" ? "A33A2E" : m = "Keep" ? "3C7A45" : "6A5F58"))
         c.Redraw()
     }
-    if !Running
+    if (!Running && !Working)
         Status("Press F6, then start a Fast Forge.")
 }
 
@@ -668,6 +687,14 @@ Geometry() {
 
 ; ---------- main ----------
 MainLoop() {
+    global LoopOn := true
+    try
+        WatchForge()
+    finally
+        LoopOn := false
+}
+
+WatchForge() {
     global Running, ForgeAt
     global RingsNow := 0
     ForgeAt := 0, menu := 0, moldSeen := 0, target := 0, lastH := 0
