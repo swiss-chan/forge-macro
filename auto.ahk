@@ -144,7 +144,7 @@ StartAuto(junk) {
 
 AutoForge(junk, times) {
     g := FocusGame()
-    if (!g || !FindTiles(GrabList(g)).Length)
+    if (!g || !MenuOpen(g))
         return "Open the forge menu first, so the ore list is showing."
     made := 0, retries := 0
     while (made < times && Working) {
@@ -256,9 +256,9 @@ ForgeOnce(g, nth, times) {
     t := Now()
     while (Working && Now() - t < 25000) {
         Sleep 250
-        if ((g := Geometry()) && FindTiles(GrabList(g)).Length && !ReadSlots(g).Length) {
+        if ((g := Geometry()) && MenuOpen(g) && !ReadSlots(g).Length) {
             Sleep 500
-            if (FindTiles(GrabList(g)).Length && !ReadSlots(g).Length)
+            if (MenuOpen(g) && !ReadSlots(g).Length)
                 return ""
         }
     }

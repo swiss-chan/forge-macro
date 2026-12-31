@@ -2,7 +2,7 @@
 #SingleInstance Force
 ;@Ahk2Exe-SetName Forge Macro
 ;@Ahk2Exe-SetDescription Forge Macro
-;@Ahk2Exe-SetVersion 1.2.1
+;@Ahk2Exe-SetVersion 1.2.2
 ;@Ahk2Exe-SetMainIcon icon.ico
 ; ============================================================
 ;  The Forge - hammering minigame macro (Fast Forge)
@@ -20,7 +20,7 @@
 ;  It only clicks while Roblox is the active window.
 ; ============================================================
 
-global Version    := "1.2.1"   ; keep in step with SetVersion above and version.txt
+global Version    := "1.2.2"   ; keep in step with SetVersion above and version.txt
 global UpdateUrl  := "https://raw.githubusercontent.com/swiss-chan/forge-macro/main/"
 
 ; ---------- settings ----------
@@ -717,7 +717,7 @@ Geometry() {
     if (ww < 600 || wh < 400)
         return 0
     s := wh / RefHeight
-    return {s: s, cx: wx + ww // 2, top: wy
+    return {s: s, k: wh / 1417, cx: wx + ww // 2, top: wy, left: wx, cw: ww, ch: wh
           , x0: wx + Round(ww * 0.20), y0: wy + Round(wh * 0.10)
           , w: Round(ww * 0.60), h: Round(wh * 0.75)}
 }

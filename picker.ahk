@@ -2,8 +2,9 @@
 ;  Ore picker: reads the forge menu, lets you build a recipe,
 ;  and adds those ores to the forge slots.
 ;
-;  Screen positions here are in "menu units": pixels in a
-;  2560 x 1408 window. RefGrab converts them to the real window.
+;  Screen positions here are pixels in a 2560 x 1417 game area
+;  (a maximized window on a 1440p screen). RefGrab converts them
+;  for other sizes, using g.k.
 ; ============================================================
 
 global Ores := []            ; what the last scan found
@@ -14,26 +15,27 @@ global LoopOn := false       ; MainLoop is running
 global OreDir := DataDir "\ores"
 global Pick := 0
 
-global TILE_W := 102, TILE_H := 100, COL_STEP := 113, ROW_STEP := 116.3
-global LIST_X := 1885, LIST_Y := 468, LIST_W := 562, LIST_H := 531
+global TILE_W := 102, TILE_H := 102, COL_STEP := 113, ROW_STEP := 117
+global LIST_X := 1885, LIST_Y := 460, LIST_W := 562, LIST_H := 539
+global VIEW_TOP := 11        ; the list itself starts this far down
 global RARITIES := ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical", "Relic", "Divine", "Exotic"]
 global WEAPONS := [["Dagger", 3], ["Straight Sword", 4], ["Gauntlet", 7], ["Katana", 9], ["Great Sword", 12], ["Great Axe", 16], ["Colossal Sword", 21]]
 
 ; ---------- reading the menu ----------
 RefGrab(g, x, y, w, h) {
-    x0 := Round(g.cx + (x - 1280) * g.s), y0 := Round(g.top + y * g.s)
-    pw := Ceil(w * g.s) + 1, ph := Ceil(h * g.s) + 1
+    x0 := Round(g.cx + (x - 1280) * g.k), y0 := Round(g.top + y * g.k)
+    pw := Ceil(w * g.k) + 1, ph := Ceil(h * g.k) + 1
     Grab(x0, y0, pw, ph)
     p := Buffer(w * h * 4)
-    if (g.s = 1) {
+    if (g.k = 1) {
         loop h
             DllCall("RtlMoveMemory", "ptr", p.Ptr + (A_Index - 1) * w * 4, "ptr", Cap.bits + (A_Index - 1) * Cap.w * 4, "uptr", w * 4)
     } else {
         o := 0
         loop h {
-            row := Cap.bits + Min(ph - 1, Round((A_Index - 1) * g.s)) * Cap.w * 4
+            row := Cap.bits + Min(ph - 1, Round((A_Index - 1) * g.k)) * Cap.w * 4
             loop w {
-                NumPut("uint", NumGet(row, Min(pw - 1, Round((A_Index - 1) * g.s)) * 4, "uint"), p, o)
+                NumPut("uint", NumGet(row, Min(pw - 1, Round((A_Index - 1) * g.k)) * 4, "uint"), p, o)
                 o += 4
             }
         }
@@ -43,6 +45,15 @@ RefGrab(g, x, y, w, h) {
 
 Hi(c) => Max(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF)
 Lo(c) => Min(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF)
+
+; The menu is open when tiles with readable amounts are where the list should be.
+MenuOpen(g) {
+    b := GrabList(g), tiles := FindTiles(b), ok := 0
+    for t in tiles
+        if (A_Index <= 10)
+            ok += TileCount(b, t) > 0
+    return ok >= 1 && ok * 2 >= Min(10, tiles.Length)
+}
 
 GrabList(g) => RefGrab(g, LIST_X, LIST_Y, LIST_W, LIST_H)
 
@@ -88,6 +99,8 @@ FindTiles(b) {
         }
         if (y + TILE_H > b.h)
             break
+        if (y < VIEW_TOP)
+            continue
         loop 5 {
             x := 4 + (A_Index - 1) * COL_STEP, t := 0
             loop 5 {
@@ -125,7 +138,7 @@ FpDist(a, b) {
 SameOre(a, b) => FpDist(a, b) < 9
 
 TileRarity(b, t) {
-    static known := Map("Epic", [113, 79, 137], "Legendary", [144, 112, 59], "Rare", [80, 113, 140], "Mythical", [116, 47, 48], "Uncommon", [81, 104, 78])
+    static known := Map("Epic", [113, 79, 137], "Legendary", [144, 112, 59], "Rare", [80, 113, 140], "Mythical", [116, 47, 48], "Uncommon", [79, 103, 74], "Relic", [149, 144, 42], "Divine", [74, 22, 140])
     r := 0, gr := 0, bl := 0
     loop 2 {
         y := t.y + A_Index - 1
@@ -239,7 +252,7 @@ ReadName(b, t, rarity) {
     }
     top := []
     for shape in NameShapes() {
-        fine := (rarity = "") ? !(shape.rarity ~= "^(Uncommon|Rare|Epic|Legendary|Mythical)$") : shape.rarity = rarity
+        fine := (rarity = "") ? !(shape.rarity ~= "^(Uncommon|Rare|Epic|Legendary|Mythical|Relic|Divine)$") : shape.rarity = rarity
         v := Max(score(shape, 0, -1), score(shape, 0, 0), score(shape, 0, 1)) - (fine ? 0 : 0.12)
         i := top.Length + 1
         while (i > 1 && top[i - 1].v < v)
@@ -262,7 +275,7 @@ ReadName(b, t, rarity) {
             if (best.shape && best.shape.name != c.shape.name)
                 second := best.v
             best := c
-        } else if (c.shape.name != best.shape.name)
+        } else if (!best.shape || c.shape.name != best.shape.name)
             second := Max(second, c.v)
     }
     return (best.v >= 0.42 && best.v - second >= 0.02) ? best.shape : 0
@@ -456,7 +469,7 @@ TileCount(b, t) {
 }
 
 ReadSlots(g) {
-    b := RefGrab(g, 935, 1026, 545, 42)
+    b := RefGrab(g, 935, 1032, 545, 44)
     return ReadNumbers(b, 0, 0, b.w, b.h)
 }
 
@@ -481,7 +494,8 @@ StartJob(fn) {
             msg := fn()
         catch as e {
             msg := "Something went wrong. It's in ForgeMacro.log."
-            Log("job failed: " e.Message " (line " e.Line ")")
+            Log("job failed: " e.Message " (" e.What ", line " e.Line ")")
+            try SavePicture()
         }
         if !Working
             msg := "Cancelled."
@@ -533,7 +547,7 @@ StillList(g) {
 }
 
 ; Rests in the gap between two columns, so no tile is highlighted.
-ParkCursor(g) => MoveTo(Round(g.cx + (2222 - 1280) * g.s), Round(g.top + 735 * g.s))
+ParkCursor(g) => MoveTo(Round(g.cx + (2222 - 1280) * g.k), Round(g.top + 739 * g.k))
 
 ; One wheel notch. False when the list didn't move, which means it hit the end.
 Scroll(g, dir) {
@@ -559,11 +573,12 @@ ScrollTop(g) {
 ScanOres() {
     global Ores
     g := FocusGame()
-    if (!g || !FindTiles(GrabList(g)).Length)
+    if (!g || !MenuOpen(g))
         return "Open the forge menu first, so the ore list is showing."
+    Log("scan started, game area " g.cw " x " g.ch)
     Status("Scanning your ores.")
     ScrollTop(g)
-    found := [], skipped := false, first := true
+    found := [], molds := [], skipped := false, first := true
     loop 120 {
         if (!Working || !(g := Geometry()))
             return "The scan was interrupted."
@@ -577,9 +592,15 @@ ScanOres() {
                     break
                 }
             }
+            for o in molds
+                seen := seen || (SameOre(o.fp, fp) && SameName(o.np, np))
             if seen
                 continue
             rar := TileRarity(b, t), shape := ReadName(b, t, rar)
+            if (shape && shape.rarity = "None") {       ; a mold, not an ore
+                molds.Push({fp: fp, np: np, name: shape.name})
+                continue
+            }
             fresh.Push({fp: fp, np: np, name: shape ? shape.name : "", rarity: shape ? shape.rarity : rar
                       , mult: shape ? shape.mult : "", have: TileCount(b, t), star: HasStar(b, t), pic: TilePicture(b, t)})
         }
@@ -643,7 +664,7 @@ AddOres() {
     if !Recipe.Length
         return "Choose a recipe first."
     g := FocusGame()
-    if (!g || !FindTiles(GrabList(g)).Length)
+    if (!g || !MenuOpen(g))
         return "Open the forge menu first, so the ore list is showing."
     err := FillSlots(g, Recipe)
     return err != "" ? err : Working ? "Ores added. Press FORGE! when you're ready." : ""
@@ -674,14 +695,14 @@ FillSlots(g, items, &short := 0) {
         }
         have := TileCount(hit.b, hit.t)
         ; counts are only read reliably at the size this was measured at
-        if (g.s = 1 && have) {
+        if (Abs(g.k - 1) < 0.01 && have) {
             ore.have := have
             if (have < item.q) {
                 short := ore
                 return Fail(g, "Not enough " label ". You need " item.q " and have " have ".")
             }
         }
-        MoveTo(Round(g.cx + (LIST_X + hit.t.x + 51 - 1280) * g.s), Round(g.top + (LIST_Y + hit.t.y + 50) * g.s))
+        MoveTo(Round(g.cx + (LIST_X + hit.t.x + 51 - 1280) * g.k), Round(g.top + (LIST_Y + hit.t.y + 50) * g.k))
         Sleep 180
         done.Push(0)
         n := 0, tries := 0
@@ -742,11 +763,19 @@ Sum(a) {
 ; Stops an add and keeps a picture of the game window, to see what went wrong.
 Fail(g, msg) {
     Log("add stopped: " msg "  slots: " Join(ReadSlots(g)))
-    try {
-        b := RefGrab(g, 0, 0, 2560, 1408)
-        SaveBmp(DataDir "\ForgeMacro-debug.bmp", b.p, b.w, b.h)
-    }
+    try SavePicture()
     return msg
+}
+
+; The game area exactly as it is on screen.
+SavePicture() {
+    if !(g := Geometry())
+        return
+    Grab(g.left, g.top, g.cw, g.ch)
+    p := Buffer(g.cw * g.ch * 4)
+    loop g.ch
+        DllCall("RtlMoveMemory", "ptr", p.Ptr + (A_Index - 1) * g.cw * 4, "ptr", Cap.bits + (A_Index - 1) * Cap.w * 4, "uptr", g.cw * 4)
+    SaveBmp(DataDir "\ForgeMacro-debug.bmp", p, g.cw, g.ch)
 }
 
 ; ---------- pictures and files ----------

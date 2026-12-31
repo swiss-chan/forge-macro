@@ -47,7 +47,7 @@ Auto forge fills the slots, presses **FORGE!**, plays the minigame, deals with t
 
 It stops if the slots don't show the right amounts, an ore runs out, or a screen doesn't appear. F6 stops it at any time.
 
-It reads best with a 2560 x 1408 game window. At other sizes, some counts can be wrong.
+It reads best with Roblox maximized on a 2560 x 1440 screen. At other sizes, some counts can be wrong.
 
 **Finished item** decides what happens on the results screen:
 
