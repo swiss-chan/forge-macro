@@ -63,6 +63,12 @@ It stops if the slots don't show the right amounts, an ore runs out, or a screen
 
 Only one copy runs at a time. Opening it again closes the old one.
 
+## Recordings
+
+With **Record the rings** on, each minigame is recorded from the mold to the results screen. The video and a text file of notes go in `ForgeMacro data\recordings`, and the newest five are kept. Each video is usually 40 to 80 MB. Nothing is uploaded.
+
+In the video, a cyan circle is the cursor and a magenta one is a click. The clock at the bottom matches the times in the notes. Only the game area is recorded, and only while Roblox is the active window.
+
 ## If something goes wrong
 
 `ForgeMacro.log`, in the **ForgeMacro data** folder, records each mold, ring and item. `last rings.bmp` shows each hit of the last forge with its rating, and `last item.bmp` shows the results window with its Craft Quality. If adding ores fails, `ForgeMacro-debug.bmp` is a picture of the game window at that moment. Keep the panel off the anvil, because it hides the rings from the macro.

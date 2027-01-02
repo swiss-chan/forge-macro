@@ -160,8 +160,12 @@ NewTrack(f) => {x: f.x, y: f.y, last: f.r, peak: f.r, ts: [], rs: [], due: 0, sp
 ; Plays rings until none are left. Returns the target size, refined.
 TrackRing(g, ring, target) {
     global RingsNow, LastRing, IgnoreSpots
+    RecStart()
+    looks := 0, slow := 0, seen := Now()
+    Note(Format("ring found at {},{} size {:.0f}", ring.x, ring.y, ring.r))
     tracks := [NewTrack(ring)], lastFind := Now(), aimed := 0, quiet := Now()
     while Active() {
+        looks++, slow := Max(slow, Now() - seen), seen := Now()
         next := 0
         for q in tracks
             if (!q.done && q.due && (!next || q.due < next.due))
@@ -185,6 +189,8 @@ TrackRing(g, ring, target) {
             next.late := Now() - at, next.clicked := Now()
             ClickHere(18)
             next.done := true
+            Note(Format("click at {},{}: size was {:.1f}, aiming for {:.1f}, {:.0f} px/s, lead {:.0f}, {} looks, longest gap {:.0f} ms", next.x, next.y, next.last, next.goal, next.speed, LeadMs, looks, slow))
+            looks := 0, slow := 0, seen := Now()
             RingsNow++, LastRing := Now()
             UI.count.Text := ++UI.rings
             continue
@@ -204,8 +210,10 @@ TrackRing(g, ring, target) {
         }
 
         if (Now() - lastFind > 80 && wait > 70) {
-            for f in FreshRings(g, FindRings(g, 82 * g.s), tracks)
+            for f in FreshRings(g, FindRings(g, 82 * g.s), tracks) {
                 tracks.Push(NewTrack(f))
+                Note(Format("ring found at {},{} size {:.0f}", f.x, f.y, f.r))
+            }
             lastFind := Now()
         }
         if tracks.Length
@@ -292,10 +300,16 @@ RingFinished(g, q, wait) {
     global LeadMs, LeadCount, IgnoreSpots
     age := Now() - q.born
     if !q.done {
-        if (q.miss > 5)
+        if (q.miss > 5) {
+            if (age < 250 && !q.rs.Length)
+                Note("  it was still popping up, looking again")
+            else
+                Note(Format("LOST ring at {},{} last size {:.0f}, {} measurements{}", q.x, q.y, q.last, q.rs.Length, q.due ? "" : ", never got a time"))
             return true
+        }
         if (age > 1500 && !q.due) {             ; a circle that never shrinks isn't a ring
             IgnoreSpots.Push({x: q.x, y: q.y, t: Now()})
+            Note(Format("IGNORED circle at {},{} size {:.0f}: not shrinking", q.x, q.y, q.last))
             return true
         }
         return age > 5000
@@ -323,6 +337,7 @@ RingFinished(g, q, wait) {
     }
     if !q.rated
         Score.other++
+    Note(Format("result at {},{}: {}, landed {}", q.x, q.y, q.rated ? q.rated : "no rating seen", off = "" ? "?" : Format("{:+.0f} ms", off)))
     UI.speed.Text := Score.perfect " / " Score.great " / " Score.other
     Log(Format("ring at {},{}  {:.0f} px/s  landed {}  {}  lead {:.0f} ms{}", q.x, q.y, q.speed
         , off = "" ? "?" : Format("{:+.0f} ms", off), q.rated ? q.rated : "no rating seen", LeadMs

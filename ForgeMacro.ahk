@@ -1,8 +1,8 @@
 #Requires AutoHotkey v2.0
-#SingleInstance Force
+#SingleInstance Off          ; CloseOtherCopies does this job: the recorder is a second copy
 ;@Ahk2Exe-SetName Forge Macro
 ;@Ahk2Exe-SetDescription Forge Macro
-;@Ahk2Exe-SetVersion 1.4.1
+;@Ahk2Exe-SetVersion 1.5.0
 ;@Ahk2Exe-SetMainIcon icon.ico
 ; ============================================================
 ;  The Forge - hammering minigame macro (Fast Forge)
@@ -20,7 +20,7 @@
 ;  It only clicks while Roblox is the active window.
 ; ============================================================
 
-global Version    := "1.4.1"   ; keep in step with SetVersion above and version.txt
+global Version    := "1.5.0"   ; keep in step with SetVersion above and version.txt
 global UpdateUrl  := "https://raw.githubusercontent.com/swiss-chan/forge-macro/main/"
 
 ; ---------- settings ----------
@@ -32,6 +32,12 @@ global DataDir    := A_ScriptDir "\ForgeMacro data"      ; everything the app sa
 global IniPath    := DataDir "\ForgeMacro.ini"
 global LogPath    := DataDir "\ForgeMacro.log"
 ; ------------------------------
+
+#Include recorder.ahk
+if (A_Args.Length > 7 && A_Args[1] = "/record") {       ; this is the recording process
+    RecordMain()
+    ExitApp
+}
 
 CloseOtherCopies()
 PrepareDataDir()
@@ -237,8 +243,8 @@ PrepareDataDir() {
         try DirMove(A_ScriptDir "\ores", DataDir "\ores")
 }
 
-; #SingleInstance only covers the same file. This also closes copies that were
-; renamed or run from another folder, so the newest one is always the only one.
+; Closes every other copy, also ones that were renamed or run from another
+; folder, so the newest one is always the only one.
 CloseOtherCopies() {
     DetectHiddenWindows true
     pids := Map()
@@ -290,6 +296,10 @@ BuildUI() {
     w.SetFont("s9 norm cA79F98")
     w.AddText("x14 y+14 w120 h26 +0x200", "Break the mold")
     UI.mold := Btn(w, "x174 yp w72 h26", "", "35302D", "s9 bold cF2EDE8", ToggleMold)
+
+    w.SetFont("s9 norm cA79F98")
+    w.AddText("x14 y+8 w120 h26 +0x200", "Record the rings")
+    UI.record := Btn(w, "x174 yp w72 h26", "", "35302D", "s9 bold cF2EDE8", ToggleRecord)
 
     w.SetFont("s9 norm cA79F98")
     w.AddText("x14 y+12 w232", "Finished item")
@@ -371,6 +381,7 @@ SavePos(why := "", *) {
     if (why != "")
         Log("closed (" why ")")
     SaveSheet()
+    RecStop()
     if (WinGetMinMax(UI.win) = -1)          ; minimized windows report a fake position
         return
     try {
@@ -405,6 +416,9 @@ RefreshUI() {
     UI.mold.Text := BreakMold ? "On" : "Off"
     UI.mold.Opt("Background" (BreakMold ? "3C7A45" : "35302D"))
     UI.mold.Redraw()
+    UI.record.Text := RecOn ? "On" : "Off"
+    UI.record.Opt("Background" (RecOn ? "3C7A45" : "35302D"))
+    UI.record.Redraw()
     for m, c in UI.craft {
         c.Opt("Background" (Craft = m ? "6A5F58" : "35302D"))
         c.Redraw()
@@ -615,8 +629,10 @@ MetalShowing(g) {
 ; and nothing more gets clicked: an extra click could land on the first ring.
 HammerMold(why) {
     global MoldDone
+    RecStart()
+    Note("mold: start (" why ")")
     spots := [[1560, 660], [1280, 680], [1060, 690]]
-    t0 := Now(), n := 0, batch := 0, end := "gave up"
+    t0 := Now(), n := 0, batch := 0, changed := 0, end := "gave up"
     Status("Breaking the mold.")
     g := Geometry()
     before := g ? MoldPrint(g) : 0
@@ -643,6 +659,7 @@ HammerMold(why) {
             MouseMove(mx + Mod(A_Index, 2), my, 0)
             Sleep 70
             ClickHere(65), n++
+            Note("mold: click " n " at " mx "," my)
             Sleep 60
         }
         Sleep 350                           ; let the hammer swing out of the picture
@@ -650,16 +667,20 @@ HammerMold(why) {
             end := "ring appeared"
             break
         }
-        share := MoldChange(before, MoldPrint(g))
+        after_ := MoldPrint(g), share := MoldChange(before, after_)
+        Note(Format("mold: picture changed {:.1f}%", share * 100))
         if (share > 0.025) {
-            Sleep 250
-            if (MoldChange(before, MoldPrint(g)) > 0.025) {
-                end := Format("mold broken ({:.0f}% changed)", share * 100)
-                break
-            }
+            ; Either it broke, or the camera was still moving. Hit it once more:
+            ; if that changes nothing, it was already broken. Rings take about
+            ; five seconds to start, so this is safe.
+            changed := share, before := after_
+        } else if changed {
+            end := Format("mold broken ({:.0f}% changed)", changed * 100)
+            break
         }
     }
     Log("mold (" why "): " n " clicks, " end)
+    Note("mold: " end)
     MoldDone := Now()
 }
 
@@ -733,6 +754,8 @@ SaveItem(g) {
         SaveBmp(DataDir "\last item.bmp", b.p, b.w, b.h)
     }
     SaveSheet()
+    Note("results screen")
+    SetTimer(RecStop, -400)
 }
 
 FinishItem(g) {
@@ -831,6 +854,8 @@ WatchForge() {
             target := TrackRing(g, ring, target)
             continue
         }
+        if (Rec && Now() - Rec.began > 20000 && Now() - LastRing > 12000)
+            RecStop()                       ; the results screen never showed
         if (RingsNow)
             MoldDone := 0
         else if (BreakMold && MoldDone && Now() - MoldDone > 8000) {
@@ -873,6 +898,7 @@ WatchForge() {
         Sleep 1
     }
     SaveSheet()
+    RecStop()
     Log("--- stopped")
 }
 
