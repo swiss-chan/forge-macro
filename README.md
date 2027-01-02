@@ -65,7 +65,7 @@ Only one copy runs at a time. Opening it again closes the old one.
 
 ## If something goes wrong
 
-`ForgeMacro.log`, in the **ForgeMacro data** folder, records each mold, ring and item. If adding ores fails, `ForgeMacro-debug.bmp` is a picture of the game window at that moment. Keep the panel off the anvil, because it hides the rings from the macro.
+`ForgeMacro.log`, in the **ForgeMacro data** folder, records each mold, ring and item. `last rings.bmp` shows each hit of the last forge with its rating, and `last item.bmp` shows the results window with its Craft Quality. If adding ores fails, `ForgeMacro-debug.bmp` is a picture of the game window at that moment. Keep the panel off the anvil, because it hides the rings from the macro.
 
 ## Releasing a new version
 

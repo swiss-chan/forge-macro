@@ -7,7 +7,9 @@
 ;  so LeadMs learns this computer's delay by itself.
 ; ============================================================
 
-global LeadMs := Number(IniRead(IniPath, "Timing", "LeadMs", "15"))
+global LeadMs := Number(IniRead(IniPath, "Timing", "LeadMs", "30"))
+global LeadCount := Integer(IniRead(IniPath, "Timing", "LeadCount", "0"))     ; rings learned from
+global Sheet := 0            ; small pictures of the last forge's hits
 global Score := {perfect: 0, great: 0, other: 0}
 global IgnoreSpots := []     ; round things that turned out not to be rings
 
@@ -131,7 +133,7 @@ RingAt(g, cx, cy, rMax, rMin) {
 
 ; A new ring starts big. Smaller circles are something else.
 FindRing(g) {
-    list := FreshRings(g, FindRings(g, 88 * g.s), [])
+    list := FreshRings(g, FindRings(g, 82 * g.s), [])
     return list.Length ? list[1] : 0
 }
 
@@ -153,7 +155,7 @@ FreshRings(g, found, tracks) {
 }
 
 NewTrack(f) => {x: f.x, y: f.y, last: f.r, peak: f.r, ts: [], rs: [], due: 0, speed: 0, miss: 0, green: 0
-              , born: Now(), done: false, clicked: 0, landed: 0, rated: false}
+              , born: Now(), done: false, clicked: 0, landed: 0, rated: false, prior: 0, checked: 0}
 
 ; Plays rings until none are left. Returns the target size, refined.
 TrackRing(g, ring, target) {
@@ -188,6 +190,9 @@ TrackRing(g, ring, target) {
             continue
         }
 
+        if (next && !next.prior && wait > 45 && wait < 160)
+            next.prior := TakeArea(g, next)
+
         i := tracks.Length
         while (i >= 1) {
             q := tracks[i]
@@ -199,7 +204,7 @@ TrackRing(g, ring, target) {
         }
 
         if (Now() - lastFind > 80 && wait > 70) {
-            for f in FreshRings(g, FindRings(g, 88 * g.s), tracks)
+            for f in FreshRings(g, FindRings(g, 82 * g.s), tracks)
                 tracks.Push(NewTrack(f))
             lastFind := Now()
         }
@@ -235,11 +240,12 @@ FollowRing(g, q, &target) {
         q.ts := [], q.rs := []
         return
     }
-    if (Abs(r.x - q.x) > 1 || Abs(r.y - q.y) > 1) {      ; the center was a little off: fix it
-        q.x := r.x, q.y := r.y
-        q.ts := [], q.rs := []
-        return
-    }
+    ; Opposite sides average out, so a slightly wrong center doesn't spoil the
+    ; size. Ease toward the better center and keep every measurement.
+    if (Abs(r.x - q.x) > 1)
+        q.x += r.x > q.x ? 1 : -1
+    if (Abs(r.y - q.y) > 1)
+        q.y += r.y > q.y ? 1 : -1
     n := q.rs.Length
     if (!n || q.rs[n] - r.r > 0.4 * g.s) {
         q.ts.Push(t), q.rs.Push(r.r)
@@ -251,16 +257,39 @@ FollowRing(g, q, &target) {
         if (est > 0.6 * target && est < 1.6 * target)
             target := est
     }
-    if (q.rs.Length >= 4) {
-        k := Slope(q.ts, q.rs)
-        if (k < -0.03 * g.s && k > -0.6 * g.s && (p := Predict(q.ts, q.rs, target)))
-            q.due := p, q.speed := -k * 1000, q.goal := target
+    if (q.rs.Length >= 4 && (p := FitRing(q, target, g.s)))
+        q.due := p.due, q.speed := p.speed, q.goal := target
+}
+
+; Straight line through the sizes, ignoring measurements that don't fit it.
+; Real rings shrink at 80 to 165 pixels a second.
+FitRing(q, target, s) {
+    ts := q.ts.Clone(), rs := q.rs.Clone()
+    loop {
+        k := Slope(ts, rs), n := ts.Length, mt := 0, mr := 0
+        for i, v in ts
+            mt += v / n, mr += rs[i] / n
+        worst := 0, at := 0
+        for i, v in ts {
+            e := Abs(rs[i] - mr - k * (v - mt))
+            if (e > worst)
+                worst := e, at := i
+        }
+        if (worst <= 2.5 * s || n <= 4)
+            break
+        ts.RemoveAt(at), rs.RemoveAt(at)
     }
+    if (worst > 4 * s || k > -0.06 * s || k < -0.22 * s) {
+        if (q.rs.Length > 8)                ; start was bad: let it go
+            q.ts.RemoveAt(1), q.rs.RemoveAt(1)
+        return 0
+    }
+    return {due: mt + (target - mr) / k, speed: -k * 1000}
 }
 
 ; Closes the books on a ring: true when it can be forgotten.
 RingFinished(g, q, wait) {
-    global LeadMs, IgnoreSpots
+    global LeadMs, LeadCount, IgnoreSpots
     age := Now() - q.born
     if !q.done {
         if (q.miss > 5)
@@ -274,6 +303,8 @@ RingFinished(g, q, wait) {
     since := Now() - q.clicked
     if (!q.rated && since > 160 && since < 340 && wait > 45) {
         q.rated := ReadRating(g, q)
+        if !q.checked++
+            AddToSheet(g, q)
         if (q.rated = "Perfect")
             Score.perfect++
         else if (q.rated = "Great")
@@ -283,9 +314,12 @@ RingFinished(g, q, wait) {
         return false
     ; the ring kept shrinking from the last look until the frame that took it away
     off := q.landed ? (q.goal - q.last) / q.speed * 1000 + (q.landed - q.lastAt) : ""
-    if (q.rated && off != "" && Abs(off) < 90 && q.late < 8 && q.landed - q.lastAt < 32) {     ; only from a clear look
-        LeadMs := Max(-40, Min(90, LeadMs + 0.3 * Max(-40, Min(40, off))))
+    if (off != "" && Abs(off) < 60 && q.late < 8 && q.landed - q.lastAt < 32) {     ; only from a clear look
+        ; quick at first, then slow, because each single reading is rough
+        gain := Max(0.04, 1 / (LeadCount + 3))
+        LeadMs := Max(-40, Min(90, LeadMs + gain * off)), LeadCount := Min(1000, LeadCount + 1)
         IniWrite(Format("{:.1f}", LeadMs), IniPath, "Timing", "LeadMs")
+        IniWrite(LeadCount, IniPath, "Timing", "LeadCount")
     }
     if !q.rated
         Score.other++
@@ -296,27 +330,86 @@ RingFinished(g, q, wait) {
     return true
 }
 
-; "Perfect" fades from yellow to pale cyan, "Great" is plain blue.
-ReadRating(g, q) {
+; The area around a ring where its rating shows up.
+RatingArea(g, q) {
     x0 := Max(g.left, q.x - Round(270 * g.s)), y0 := Max(g.top, q.y - Round(230 * g.s))
     x1 := Min(g.left + g.cw, q.x + Round(270 * g.s)), y1 := Min(g.top + g.ch, q.y + Round(90 * g.s))
-    Grab(x0, y0, x1 - x0, y1 - y0)
-    blue := 0, pale := 0, y := 0
-    while (y < y1 - y0) {
+    return {x: x0, y: y0, w: x1 - x0, h: y1 - y0}
+}
+
+; What that area looks like just before the hit, every third pixel.
+TakeArea(g, q) {
+    a := RatingArea(g, q)
+    Grab(a.x, a.y, a.w, a.h)
+    a.px := Buffer((a.w // 3 + 1) * (a.h // 3 + 1) * 4, 0), o := 0, y := 0
+    while (y < a.h) {
         p := Cap.bits + y * Cap.w * 4, x := 0
-        while (x < x1 - x0) {
+        while (x < a.w) {
+            NumPut("uint", NumGet(p + x * 4, "uint"), a.px, o)
+            x += 3, o += 4
+        }
+        y += 3
+    }
+    return a
+}
+
+; "Perfect" fades from yellow to pale cyan, "Great" is plain blue. Only pixels
+; that weren't that color before the hit count, so a blue item can't fool it.
+ReadRating(g, q) {
+    a := q.prior ? q.prior : RatingArea(g, q)
+    Grab(a.x, a.y, a.w, a.h)
+    blue := 0, pale := 0, y := 0, o := 0
+    while (y < a.h) {
+        p := Cap.bits + y * Cap.w * 4, x := 0
+        while (x < a.w) {
             c := NumGet(p + x * 4, "uint"), gr := (c >> 8) & 0xFF
             if (gr > 130) {
-                b := c & 0xFF, r := (c >> 16) & 0xFF
-                if (b > 190 && gr < 200 && r < 95)
-                    blue++
-                else if (gr > 185 && b > 110 && b < 228 && r > 95 && r < 238 && gr >= r && gr - r < 110 && Abs(gr - b) < 100 && (gr - b > 18 || gr - r > 25))
-                    pale++
+                kind := RatingColor(c)
+                if (kind && !(q.prior && RatingColor(NumGet(q.prior.px, o, "uint")))) {
+                    if (kind = 1)
+                        blue++
+                    else
+                        pale++
+                }
             }
-            x += 3
+            x += 3, o += 4
         }
         y += 3
     }
     need := 25 * g.s * g.s
     return blue > need ? "Great" : pale > need ? "Perfect" : ""      ; impact sparks can look pale too
+}
+
+RatingColor(c) {
+    b := c & 0xFF, gr := (c >> 8) & 0xFF, r := (c >> 16) & 0xFF
+    if (b > 190 && gr > 130 && gr < 200 && r < 95)
+        return 1
+    return (gr > 185 && b > 110 && b < 228 && r > 95 && r < 238 && gr >= r && gr - r < 110 && Abs(gr - b) < 100 && (gr - b > 18 || gr - r > 25)) ? 2 : 0
+}
+
+; Keeps a half-size picture of each hit, five to a row, in "last rings.bmp".
+; ReadRating has just grabbed the area.
+AddToSheet(g, q) {
+    global Sheet
+    if (!Sheet || Now() - Sheet.last > 8000)
+        Sheet := {px: Buffer(1350 * 640 * 4, 0), n: 0, last: 0}
+    Sheet.last := Now(), k := Sheet.n++
+    if (k >= 20)
+        return
+    ox := Mod(k, 5) * 270, oy := k // 5 * 160, y := 0
+    while (y < 158 && y * 2 < Cap.gh) {
+        p := Cap.bits + y * 2 * Cap.w * 4, d := Sheet.px.Ptr + ((oy + y) * 1350 + ox) * 4, x := 0, w := Min(267, Cap.gw // 2)
+        while (x < w) {
+            NumPut("uint", NumGet(p + x * 8, "uint"), d + x * 4)
+            x++
+        }
+        y++
+    }
+}
+
+SaveSheet() {
+    global Sheet
+    if (Sheet && Sheet.n)
+        try SaveBmp(DataDir "\last rings.bmp", Sheet.px, 1350, 640)
+    Sheet := 0
 }

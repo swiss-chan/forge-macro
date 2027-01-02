@@ -242,7 +242,7 @@ AutoSummary(n) => "Forged " n (n = 1 ? " time." : " times.")
 ; Presses FORGE!, plays the minigame, deals with the item, and waits for the
 ; menu to come back. Returns "" when all of that worked.
 ForgeOnce(g, nth, times) {
-    global RingsNow
+    global RingsNow, MoldDone
     tag := "Forge " nth " of " times ": "
     menu := MenuPrint(g)
     MoveTo(g.cx, Round(g.top + 1180 * g.s))
@@ -288,9 +288,15 @@ ForgeOnce(g, nth, times) {
             target := TrackRing(g, ring, target)
             continue
         }
+        if (BreakMold && !RingsNow && MoldDone && Now() - MoldDone > 8000) {
+            HammerMold("no rings yet")
+            MoldDone := 0
+        }
         if (RingsNow && Now() - LastRing > 3000) {
             if (After = "Ask") {
                 if ResultButtons(g) {
+                    Sleep 600
+                    SaveItem(g)
                     Status(tag "choose what to do with the item.")
                     t0 := Now()
                     while (Working && After = "Ask" && (!(g := Geometry()) || ResultButtons(g))) {

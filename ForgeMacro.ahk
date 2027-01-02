@@ -2,7 +2,7 @@
 #SingleInstance Force
 ;@Ahk2Exe-SetName Forge Macro
 ;@Ahk2Exe-SetDescription Forge Macro
-;@Ahk2Exe-SetVersion 1.4.0
+;@Ahk2Exe-SetVersion 1.4.1
 ;@Ahk2Exe-SetMainIcon icon.ico
 ; ============================================================
 ;  The Forge - hammering minigame macro (Fast Forge)
@@ -20,7 +20,7 @@
 ;  It only clicks while Roblox is the active window.
 ; ============================================================
 
-global Version    := "1.4.0"   ; keep in step with SetVersion above and version.txt
+global Version    := "1.4.1"   ; keep in step with SetVersion above and version.txt
 global UpdateUrl  := "https://raw.githubusercontent.com/swiss-chan/forge-macro/main/"
 
 ; ---------- settings ----------
@@ -57,12 +57,14 @@ global UI := 0
 ; remembered, so it can't still be on by accident the next time you start.
 global After := IniRead(IniPath, "Options", "After", "Ask") = "Keep" ? "Keep" : "Ask"
 global RingsNow := 0, LastRing := 0
+global MoldDone := 0         ; when the mold was last hammered
 ; Minigame: you forge, the macro plays the hammering part.
 ; Crafting: the macro adds ores, forges, plays, and repeats.
 global Mode := IniRead(IniPath, "Options", "Mode", "Minigame") = "Crafting" ? "Crafting" : "Minigame"
 global ForgeAt := 0         ; when FORGE! was last pressed
 global Cap := {dc: 0, bmp: 0, bits: 0, w: 0, h: 0, x: 0, y: 0, gw: 0, gh: 0}
 
+OnError(NoteError)
 LoadOres()
 BuildUI()
 CheckForUpdate()
@@ -368,6 +370,7 @@ OnScreen(x, y) {
 SavePos(why := "", *) {
     if (why != "")
         Log("closed (" why ")")
+    SaveSheet()
     if (WinGetMinMax(UI.win) = -1)          ; minimized windows report a fake position
         return
     try {
@@ -435,6 +438,12 @@ PanelInWay(g) {
         return x < r && x + w > l && y < g.top + g.ch * 0.95 && y + h > g.top + g.ch * 0.05
     }
     return false
+}
+
+; Errors also go in the log, with where they happened.
+NoteError(e, mode) {
+    try Log("ERROR: " e.Message " (" e.What ", line " e.Line " of " RegExReplace(e.File, ".*\\") ") " e.Extra)
+    return 0
 }
 
 Log(msg) {
@@ -601,43 +610,85 @@ MetalShowing(g) {
     return hot / n > 0.03
 }
 
-; Click the mold until the metal stays visible or a ring appears.
-; Each click rests on the mold first: the game can ignore a click that lands
-; in the same moment the cursor arrives.
+; Hits the mold a few times, then stops and looks. While the picture is still
+; the same, the mold is still there. Once it has changed for good, it's broken
+; and nothing more gets clicked: an extra click could land on the first ring.
 HammerMold(why) {
+    global MoldDone
     spots := [[1560, 660], [1280, 680], [1060, 690]]
-    t0 := Now(), n := 0, metal := 0, at := 0, end := "gave up"
+    t0 := Now(), n := 0, batch := 0, end := "gave up"
     Status("Breaking the mold.")
-    while (Active() && BreakMold && Now() - t0 < 10000) {
+    g := Geometry()
+    before := g ? MoldPrint(g) : 0
+    loop 8 {                                ; the camera has to be at rest first
+        Sleep 150
+        if !(g := Geometry())
+            break
+        now_ := MoldPrint(g), moved := MoldChange(before, now_), before := now_
+        if (moved < 0.005)
+            break
+    }
+    while (before && Active() && BreakMold && Now() - t0 < 12000) {
         if !(g := Geometry()) {
             end := "Roblox not active"
             break
         }
+        k := Mod(batch++, 3) + 1
+        mx := Round(g.cx + (spots[k][1] - 1280) * g.s), my := Round(g.top + spots[k][2] * g.s)
+        MoveTo(mx, my)
+        Sleep 150
+        loop 4 {
+            if (!Active() || FindRing(g))
+                break
+            MouseMove(mx + Mod(A_Index, 2), my, 0)
+            Sleep 70
+            ClickHere(65), n++
+            Sleep 60
+        }
+        Sleep 350                           ; let the hammer swing out of the picture
         if FindRing(g) {
             end := "ring appeared"
             break
         }
-        ; Lava looks like hot metal while the camera moves, so it has to stay.
-        metal := n >= 3 && MetalShowing(g) ? metal + 1 : 0
-        if (metal >= 4) {
-            end := "mold broken"
-            break
+        share := MoldChange(before, MoldPrint(g))
+        if (share > 0.025) {
+            Sleep 250
+            if (MoldChange(before, MoldPrint(g)) > 0.025) {
+                end := Format("mold broken ({:.0f}% changed)", share * 100)
+                break
+            }
         }
-        k := Mod(n // 6, 3) + 1
-        if (k != at) {
-            at := k
-            mx := Round(g.cx + (spots[k][1] - 1280) * g.s), my := Round(g.top + spots[k][2] * g.s)
-            MoveTo(mx, my)
-            Sleep 150
-        }
-        if !metal {
-            MouseMove(mx + (Mod(n, 2) ? 0 : 1), my, 0)
-            Sleep 70
-            ClickHere(65), n++
-        }
-        Sleep 90
     }
     Log("mold (" why "): " n " clicks, " end)
+    MoldDone := Now()
+}
+
+; The middle of the screen as a coarse grid of colors.
+MoldPrint(g) {
+    x0 := Round(g.cx - 760 * g.s), y0 := Round(g.top + 200 * g.s), w := Round(1520 * g.s), h := Round(1000 * g.s), st := Max(8, Round(20 * g.s))
+    Grab(x0, y0, w, h)
+    out := [], y := 0
+    while (y < h) {
+        p := Cap.bits + y * Cap.w * 4, x := 0
+        while (x < w) {
+            out.Push(NumGet(p + x * 4, "uint") & 0xFFFFFF)
+            x += st
+        }
+        y += st
+    }
+    return out
+}
+
+; How much of it is clearly a different color now.
+MoldChange(a, b) {
+    if (a.Length != b.Length)
+        return 0
+    n := 0
+    for i, c in a {
+        e := b[i]
+        n += Abs((c & 0xFF) - (e & 0xFF)) + Abs(((c >> 8) & 0xFF) - ((e >> 8) & 0xFF)) + Abs((c >> 16) - (e >> 16)) > 60
+    }
+    return n / a.Length
 }
 
 ; ---------- finished item ----------
@@ -675,6 +726,15 @@ ResultButtons(g) {
     return {y: Y(mid), keep: X(1304), trash: X(1104)}
 }
 
+; A picture of the results window, for checking the Craft Quality.
+SaveItem(g) {
+    try {
+        b := RefGrab(g, 940, 300, 680, 830)
+        SaveBmp(DataDir "\last item.bmp", b.p, b.w, b.h)
+    }
+    SaveSheet()
+}
+
 FinishItem(g) {
     global RingsNow
     ; The buttons slide in, so wait until they have been still for a moment.
@@ -687,9 +747,11 @@ FinishItem(g) {
         if (!c || Abs(c.y - b.y) > 3 * g.s)
             return false
     }
+    SaveItem(g)
     mode := After
     if (!Active() || mode = "Ask" || !WinActive(WinMatch))
         return false
+    SaveSheet()
     RingsNow := 0
     Status(mode = "Delete" ? "Deleting the item." : "Keeping the item.")
     loop 2 {
@@ -747,7 +809,7 @@ MainLoop() {
 }
 
 WatchForge() {
-    global Running, ForgeAt
+    global Running, ForgeAt, MoldDone := 0
     global RingsNow := 0
     ForgeAt := 0, menu := 0, moldSeen := 0, target := 0, lastH := 0
     Log("--- started, offset " OffsetMs " ms")
@@ -769,8 +831,20 @@ WatchForge() {
             target := TrackRing(g, ring, target)
             continue
         }
+        if (RingsNow)
+            MoldDone := 0
+        else if (BreakMold && MoldDone && Now() - MoldDone > 8000) {
+            HammerMold("no rings yet")      ; maybe it wasn't broken after all
+            MoldDone := 0                   ; once is enough
+        }
+        if (Sheet && Now() - Sheet.last > 15000)
+            SaveSheet()
         if (RingsNow && Now() - LastRing > 60000)
             RingsNow := 0
+        if (After = "Ask" && RingsNow && Sheet && Now() - LastRing > 3000 && ResultButtons(g)) {
+            Sleep 600
+            SaveItem(g)
+        }
         if (After != "Ask" && RingsNow && Now() - LastRing > 3000 && FinishItem(g))
             continue
 
@@ -798,6 +872,7 @@ WatchForge() {
             moldSeen := 0
         Sleep 1
     }
+    SaveSheet()
     Log("--- stopped")
 }
 
